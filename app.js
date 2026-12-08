@@ -499,6 +499,13 @@
       ...(next ? ["nexttrack"] : []), ...(seekable ? ["seekto"] : [])];
   }
 
+  function holdSystemMediaActions(milliseconds) {
+    // WebKit can report play, pause or stop while it hands Now Playing to the
+    // local audio element, sometimes well after the element has started.
+    // Those reports do not come from the user and must not reach the room.
+    systemMediaAudioControlsReadyAt = Math.max(systemMediaAudioControlsReadyAt, performance.now() + milliseconds);
+  }
+
   async function handleSystemMedia(action, details) {
     if (!systemMediaEnabled) return;
     if (iosSystemMedia && (!systemMediaAudioActivated || systemMediaAudioAttempt ||
@@ -584,11 +591,15 @@
     systemMediaAudioError = "";
     updateSystemMediaAudioControls();
     try {
+      holdSystemMediaActions(1000);
       await audio.play();
       if (systemMediaAudioAttempt === attempt && systemMediaAudioState === "paused") {
         // Let iOS attach the media card before pausing a newly activated audio element.
         await new Promise(resolve => setTimeout(resolve, 100));
-        if (systemMediaAudioAttempt === attempt && systemMediaAudioState === "paused") audio.pause();
+        if (systemMediaAudioAttempt === attempt && systemMediaAudioState === "paused") {
+          holdSystemMediaActions(1000);
+          audio.pause();
+        }
       }
     } catch {
       if (systemMediaAudioAttempt === attempt) {
@@ -614,6 +625,8 @@
       updateSystemMediaAudioControls();
       return;
     }
+    // The user is activating the lock screen card: ignore what WebKit reports during the handoff.
+    holdSystemMediaActions(2500);
     if (!systemMediaAudio) {
       // iOS uses a real media element for Now Playing. The local file starts with
       // a very quiet low-frequency signal, followed by silence.
@@ -632,7 +645,7 @@
       audio.addEventListener("playing", () => {
         // Register track actions again once iOS is using this audio element.
         if (audio === systemMediaAudio && !audio.paused && systemMediaAudioState !== "none") {
-          if (!systemMediaAudioActivated) systemMediaAudioControlsReadyAt = performance.now() + 350;
+          holdSystemMediaActions(systemMediaAudioActivated ? 1000 : 2500);
           systemMediaAudioActivated = true;
           syncSystemMedia(true);
         }

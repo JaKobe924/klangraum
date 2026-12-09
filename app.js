@@ -873,12 +873,18 @@
     const target = live.leader(room);
     const current = live.current(room);
     if (!target || !current.item) return "";
-    if (!current.external) return "App";
+    // Plugins such as Spotify Connect play their stream through the player queue,
+    // so the queue item's provider and URI tell them apart from music of the app.
+    const media = current.item.media_item ?? current.item;
     const id = target.active_source ?? target.current_media?.source_id ?? "";
     const source = (target.source_list ?? []).find(entry => entry.id === id);
-    const hint = [source?.name, id, target.current_media?.uri].filter(Boolean).join(" ");
-    if (/spotify/i.test(hint)) return "Spotify";
+    const hint = [media.provider, media.uri, media.media_type === "audio_source" || media.media_type === "plugin_source" ? media.name : "",
+      current.item.streamdetails?.provider, current.item.uri, target.current_media?.uri,
+      current.external ? [source?.name, id].join(" ") : ""].filter(Boolean).join(" ");
+    if (/spotify_connect|spotify connect|librespot/i.test(hint)) return "Spotify";
     if (/airplay|shairport/i.test(hint)) return "AirPlay";
+    if (!current.external) return "App";
+    if (/spotify/i.test(hint)) return "Spotify";
     return source?.name || "";
   }
 

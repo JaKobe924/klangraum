@@ -90,6 +90,7 @@
   const listLabel = { albums: "Alben", tracks: "Titel", artists: "Künstler", playlists: "Playlists", radios: "Radio" };
   const mediaLabel = { album: "Album", track: "Titel", artist: "Künstler", playlist: "Playlist", radio: "Radiosender" };
   const listOrder = ["albums", "tracks", "artists", "playlists", "radios"];
+  const libraryOrder = ["playlists", "albums", "tracks", "artists", "radios"];
   const nameOf = item => item?.name || item?.title || "Unbekannt";
   const roomName = room => room?.name || room?.display_name || room?.player_id || "Kein Raum";
   const artistOf = item => item?.artists?.map(artist => artist.name).join(", ") || item?.artist || item?.owner || "";
@@ -98,7 +99,7 @@
   const searchQueries = new Map();
   let sheetTab = "now";
   let roomTab = "rooms";
-  let libraryTab = "albums";
+  let libraryTab = "playlists";
   let searchTab = "all";
   let focusSearchOnRoute = false;
   let searchTimer;
@@ -358,7 +359,7 @@
     const useTrackList = type === "tracks" || type === "radios";
     return `${pageHeading("Bibliothek")}
       <div class="section-heading">
-        ${mediaFilters(listOrder, type, "library-tab", "Medientyp filtern")}
+        ${mediaFilters(libraryOrder, type, "library-tab", "Medientyp filtern")}
         ${type === "playlists" ? button("plus", "Playlist erstellen", "new-playlist", "", "group-icon") : ""}
       </div>
       ${result?.items.length ? (useTrackList ? trackList(result.items) : cards(result.items)) : responseState(result,

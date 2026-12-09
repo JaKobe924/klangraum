@@ -479,12 +479,14 @@
     const target = live.leader(room);
     const ready = connected() && !!target && room?.available !== false && target.available !== false &&
       (!!item || queue?.items > 0);
-    const canSkip = current.external && target?.supported_features?.includes("next_previous");
+    // Music from a source (Spotify Connect, AirPlay) skips when that source allows it.
+    const source = current.external ? (target?.source_list ?? []).find(entry => entry.id === target.active_source) : null;
+    const canSkip = current.external && (source?.can_next_previous || target?.supported_features?.includes("next_previous"));
     const previous = ready && (!current.external || canSkip);
     const next = ready && (canSkip || (!current.external &&
       (queue?.next_item || (queue?.repeat_mode && queue.repeat_mode !== "off") ||
         (queue?.items ?? 0) > (queue?.current_index ?? 0) + 1)));
-    const seekable = ready && current.duration > 0 && (!current.external || target?.supported_features?.includes("seek"));
+    const seekable = ready && current.duration > 0 && (!current.external || source?.can_seek || target?.supported_features?.includes("seek"));
     return { current, item, queue, target, ready, previous, next, seekable };
   }
 

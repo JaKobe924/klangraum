@@ -16,6 +16,7 @@
     previous: '<path d="M6 5v14"/><path d="m19 5-11 7 11 7z" fill="currentColor" stroke="none"/>',
     next: '<path d="M18 5v14"/><path d="m5 5 11 7-11 7z" fill="currentColor" stroke="none"/>',
     shuffle: '<path d="M3 6h3c4 0 7 12 11 12h4m-3-3 3 3-3 3M3 18h3c1.4 0 2.7-1.6 3.9-3.7M14 9.7C15 7.6 16 6 17 6h4m-3-3 3 3-3 3"/>',
+    autoplay: '<path d="M12 12c-2-2.7-3.7-4-5.5-4a4 4 0 0 0 0 8c1.8 0 3.5-1.3 5.5-4Zm0 0c2 2.7 3.7 4 5.5 4a4 4 0 0 0 0-8c-1.8 0-3.5 1.3-5.5 4Z"/>',
     repeat: '<path d="m17 2 4 4-4 4m4-4H7a4 4 0 0 0-4 4v1m4 11-4-4 4-4m-4 4h14a4 4 0 0 0 4-4v-1"/>',
     repeatOne: '<path d="m17 2 4 4-4 4m4-4H7a4 4 0 0 0-4 4v1m4 11-4-4 4-4m-4 4h14a4 4 0 0 0 4-4v-1m-10-2 1-1v4"/>',
     volume: '<path d="M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10"/>',
@@ -1043,8 +1044,23 @@
         }).join("")}</div>` : '<p class="queue-empty">Kein Raum verfügbar.</p>'}
       </section>
       <div class="np-actions">
+        ${autoplayButton(queue, current)}
         <button type="button" class="secondary-button" data-action="np-rooms">${icon("speaker", 17)} Alle Räume</button>
       </div>`;
+  }
+
+  // Music Assistant's autoplay ("Don't stop the music") adds similar music once the queue ends.
+  function autoplayEnabled(queue) {
+    return !!(queue?.autoplay_enabled ?? queue?.dont_stop_the_music_enabled);
+  }
+
+  function autoplayButton(queue, current) {
+    const enabled = autoplayEnabled(queue);
+    const repeat = (queue?.repeat_mode ?? "off") !== "off";
+    const usable = queue && !current.external && (enabled || !repeat);
+    const hint = repeat && !enabled ? "Autoplay geht nur, wenn Wiederholen aus ist" : "Ähnliche Musik abspielen, wenn die Warteschlange endet";
+    return `<button type="button" class="secondary-button autoplay-button" data-action="autoplay" aria-pressed="${enabled}"
+      title="${hint}" ${usable ? "" : "disabled"}>${icon("autoplay", 17)} Autoplay ${enabled ? "an" : "aus"}</button>`;
   }
 
   function sheetOpen() {
@@ -1389,6 +1405,7 @@
     toggle: ({ id }) => live.transport("play_pause", {}, id),
     previous: ({ id }) => live.transport("previous", {}, id),
     next: ({ id }) => live.transport("next", {}, id),
+    autoplay: () => live.transport("dont_stop_the_music", { dont_stop_the_music_enabled: !autoplayEnabled(live.queue()) }),
     shuffle: () => live.transport("shuffle", { shuffle_enabled: !live.queue()?.shuffle_enabled }),
     repeat: () => live.transport("repeat", { repeat_mode: ({ off: "all", all: "one", one: "off" })[live.queue()?.repeat_mode] ?? "all" }),
     mute: ({ id, groupVolume }) => live.mute(id, groupVolume === "true"),

@@ -658,6 +658,7 @@ dialog[data-view="now-playing"] { width: min(460px, calc(100vw - 28px)); max-hei
 .np-device.is-active { background: #f4effe; border-color: #d8c8f7; }
 .np-device .room-icon { width: 32px; height: 32px; flex-basis: 32px; }
 .np-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.np-actions .autoplay-button[aria-pressed="true"] { background: #ede5fa; border-color: #cdb9ef; color: #4d31a0; }
 .np-actions .secondary-button { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 6px; }
 @keyframes sheet-in { from { transform: translateY(100%); } }
 .dialog-options { display: grid; gap: 5px; }

@@ -40,6 +40,9 @@ const musicAssistant = (() => {
   let credentials = readCredentials(connectionKey) ?? readCredentials(sessionKey, true);
   let active;
   let timeout;
+  let retryTimer;
+  let retryDelay = 0;
+  let probing = false;
   let requestId = 0;
   let state = {
     status: "idle",
@@ -96,9 +99,21 @@ const musicAssistant = (() => {
     writeStorage(sessionKey, remembered ? null : saved, true);
   }
 
-  function fail(error, address = state.address) {
+  // Retry a saved connection after network failures: 1 s, 2 s, 4 s … up to 30 s,
+  // only while the page is visible. A rejected token is never retried.
+  function scheduleRetry() {
+    clearTimeout(retryTimer);
+    if (!credentials?.token || document.visibilityState !== "visible" || navigator.onLine === false) return 0;
+    retryDelay = Math.min(30000, retryDelay ? retryDelay * 2 : 1000);
+    retryTimer = setTimeout(reconnect, retryDelay);
+    return retryDelay;
+  }
+
+  function fail(error, address = state.address, retry = false) {
     closeSocket();
-    update({ status: "error", error, address, server: null });
+    const delay = retry ? scheduleRetry() : 0;
+    const message = delay ? `${error} Neuer Versuch in ${Math.round(delay / 1000)} s.` : error;
+    update({ status: "error", error: message, address, server: null });
   }
 
   function handleResponse(message) {
@@ -144,6 +159,7 @@ const musicAssistant = (() => {
   }
 
   function connect(input, accessToken) {
+    clearTimeout(retryTimer);
     closeSocket();
     let target;
     try {
@@ -160,6 +176,8 @@ const musicAssistant = (() => {
     }
 
     const { address, endpoint } = target;
+    // Only a connection that already worked with these credentials retries by itself.
+    let retry = credentials?.address === address && credentials?.token === token;
     let server = null;
     let authenticated = false;
     update({ status: "connecting", address, error: "", server: null });
@@ -172,13 +190,13 @@ const musicAssistant = (() => {
     try {
       socket = new WebSocket(endpoint);
     } catch {
-      fail(networkError);
+      fail(networkError, address, retry);
       return;
     }
     active = socket;
     timeout = setTimeout(() => {
       token = "";
-      fail("Zeitüberschreitung beim Verbindungsaufbau. Prüfe die Serveradresse und die Freigabe fürs lokale Netzwerk.");
+      fail("Zeitüberschreitung beim Verbindungsaufbau. Prüfe die Serveradresse und die Freigabe fürs lokale Netzwerk.", address, retry);
     }, 28000);
 
     socket.addEventListener("message", event => {
@@ -219,6 +237,8 @@ const musicAssistant = (() => {
           return;
         }
         authenticated = true;
+        retry = true;
+        retryDelay = 0;
         clearTimeout(timeout);
         saveConnection(address, token);
         token = "";
@@ -233,31 +253,56 @@ const musicAssistant = (() => {
     function onDisconnect() {
       token = "";
       if (socket !== active) return;
-      fail(authenticated ? "Die Verbindung zu Music Assistant wurde unterbrochen." : networkError);
+      fail(authenticated ? "Die Verbindung zu Music Assistant wurde unterbrochen." : networkError, address, retry);
     }
     socket.addEventListener("error", onDisconnect);
     socket.addEventListener("close", onDisconnect);
   }
 
   function reconnect() {
+    clearTimeout(retryTimer);
     if (active && active.readyState < WebSocket.CLOSING) return;
     if (credentials?.address && credentials?.token) connect(credentials.address, credentials.token);
   }
 
+  // After the app was in the background a socket can look open but be dead
+  // (iOS suspends it without a close event). Ask the server; reconnect if silent.
+  async function probe() {
+    if (probing) return;
+    probing = true;
+    const socket = active;
+    try {
+      await command("players/all", {}, 5000);
+    } catch (error) {
+      if (socket === active && error.code == null && credentials?.token) {
+        closeSocket();
+        connect(credentials.address, credentials.token);
+      }
+    } finally {
+      probing = false;
+    }
+  }
+
+  function resume() {
+    if (document.visibilityState !== "visible") return;
+    retryDelay = 0;
+    if (state.status === "connected" && active?.readyState === WebSocket.OPEN) void probe();
+    else if (state.status !== "connecting") reconnect();
+  }
+
   function disconnect() {
+    clearTimeout(retryTimer);
+    retryDelay = 0;
     closeSocket();
     clearSession();
     update({ status: "idle", error: "", server: null });
   }
 
   window.addEventListener("pagehide", closeSocket);
-  window.addEventListener("pageshow", event => {
-    if (event.persisted) reconnect();
-  });
-  window.addEventListener("online", reconnect);
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") reconnect();
-  });
+  window.addEventListener("pageshow", resume);
+  window.addEventListener("online", resume);
+  window.addEventListener("focus", resume);
+  document.addEventListener("visibilitychange", resume);
   window.addEventListener("storage", event => {
     if (event.key !== connectionKey) return;
     const saved = readCredentials(connectionKey);

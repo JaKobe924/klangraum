@@ -33,6 +33,7 @@
     check: '<path d="m5 12 4 4L19 6"/>',
     up: '<path d="m6 14 6-6 6 6"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>',
+    transfer: '<path d="M4 8h14m-4-4 4 4-4 4M20 16H6m4-4-4 4 4 4"/>',
     reload: '<path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5"/>',
   };
 
@@ -94,7 +95,7 @@
   const href = uri => "#medium/" + encodeURIComponent(uri);
   const identity = uri => `data-id="${escape(uri)}"`;
   const searchQueries = new Map();
-  let panel = "rooms";
+  let sheetTab = "now";
   let libraryTab = "albums";
   let searchTab = "all";
   let focusSearchOnRoute = false;
@@ -812,6 +813,8 @@
           </span>
           ${isActive ? `<span class="room-selected" aria-hidden="true">${icon("check", 13)}</span>` : ""}
         </button>
+        ${button("transfer", `Musik von ${activeGroup || name} übertragen`, "transfer-queue",
+          `${identity(room.player_id)} ${canPlay && !current.external && (live.queue(room)?.items ?? 0) > 0 ? "" : "disabled"}`, "room-add")}
         ${button("multiroom", `Weitere Player zu ${activeGroup || name} hinzufügen`, "group", `${identity(room.player_id)} ${canPlay ? "" : "disabled"}`, "room-add")}
       </div>
       <div class="room-media">
@@ -899,15 +902,10 @@
     const activeTarget = live.leader();
     rail.classList.toggle("is-page", page === "raeume");
     patch(rail, `
-      <div class="rail-tabs" aria-label="Seitenleiste">
-        <button type="button" data-action="show-rooms" aria-pressed="${panel === "rooms"}">${icon("speaker", 17)} Räume</button>
-        <button type="button" data-action="show-queue" aria-pressed="${panel === "queue"}">${icon("list", 17)} Warteschlange</button>
-      </div>
       <div class="rail-heading">
-        <div><h2>${panel === "rooms" ? "Deine Räume" : "Warteschlange"}</h2><p>${panel === "rooms" ? count(online.size, "Wiedergabeziel online", "Wiedergabeziele online") : escape(roomName(live.active))}</p></div>
+        <div><h2>Deine Räume</h2><p>${count(online.size, "Wiedergabeziel online", "Wiedergabeziele online")}</p></div>
       </div>
       ${!connected() ? (page === "raeume" ? connectedEmpty() : '<p class="queue-empty">Verbinde Music Assistant, um deine Räume zu sehen.</p>')
-        : panel === "queue" ? queuePanel()
         : players.length ? `${roomSection("Gruppen", groups, "Keine Gruppen vorhanden.", activeTarget)}
             ${roomSection("Räume", rooms, "Keine Player vorhanden.", activeTarget)}`
         : `<p class="queue-empty">${escape(live.loading ? "Player werden geladen …" : live.error || "Music Assistant meldet keine Player für dieses Konto.")}</p>
@@ -960,10 +958,21 @@
         ${progressBar(current, seekable)}
       </div>
       <div class="player-extras">
-        ${button("list", "Warteschlange anzeigen", "open-queue", `aria-pressed="${panel === "queue"}"`)}
+        ${button("list", "Warteschlange anzeigen", "open-queue", 'aria-haspopup="dialog"')}
         ${button("speaker", "Räume anzeigen", "show-rooms", "", "player-rooms")}
         ${volume ? `<span class="player-separator"></span>${volume}` : ""}
       </div>`;
+  }
+
+  function deviceButton(room, action, attrs = "", selected = false) {
+    const state = live.current(room).state;
+    const status = isPlaying(room) ? "Spielt" : state === "paused" ? "Pausiert" : room.powered === false ? "Ausgeschaltet" : "Bereit";
+    const linked = live.isGroupPlayer(room) || live.memberDevices(room).length > 0;
+    return `<button type="button" class="np-device${selected ? " is-active" : ""}" data-action="${action}" ${identity(room.player_id)} ${attrs}>
+      <span class="room-icon">${icon(linked ? "link" : "speaker", 18)}</span>
+      <span class="room-name"><strong>${escape(targetName(room))}</strong><small>${isPlaying(room) ? equalizer : ""}${status}</small></span>
+      ${selected ? `<span class="room-selected" aria-hidden="true">${icon("check", 13)}</span>` : ""}
+    </button>`;
   }
 
   function nowPlayingView() {
@@ -997,27 +1006,40 @@
           ${target ? button("multiroom", `Weitere Player zu ${targetName(target)} hinzufügen`, "group", identity(target.player_id), "room-add") : ""}</div>
         ${choices.length ? `<div class="np-devices">${choices.map(room => {
           const selected = room === target || room === live.active;
-          const state = live.current(room).state;
-          const status = isPlaying(room) ? "Spielt" : state === "paused" ? "Pausiert" : room.powered === false ? "Ausgeschaltet" : "Bereit";
-          const linked = live.isGroupPlayer(room) || live.memberDevices(room).length > 0;
-          return `<button type="button" class="np-device${selected ? " is-active" : ""}" data-action="select-room" ${identity(room.player_id)}
-            data-key="np-${escape(room.player_id)}" aria-pressed="${selected}">
-            <span class="room-icon">${icon(linked ? "link" : "speaker", 18)}</span>
-            <span class="room-name"><strong>${escape(targetName(room))}</strong><small>${isPlaying(room) ? equalizer : ""}${status}</small></span>
-            ${selected ? `<span class="room-selected" aria-hidden="true">${icon("check", 13)}</span>` : ""}
-          </button>`;
+          return deviceButton(room, "select-room", `data-key="np-${escape(room.player_id)}" aria-pressed="${selected}"`, selected);
         }).join("")}</div>` : '<p class="queue-empty">Kein Raum verfügbar.</p>'}
       </section>
       <div class="np-actions">
-        <button type="button" class="secondary-button" data-action="np-queue">${icon("list", 17)} Warteschlange</button>
         <button type="button" class="secondary-button" data-action="np-rooms">${icon("speaker", 17)} Alle Räume</button>
       </div>`;
   }
 
+  function sheetOpen() {
+    return dialog.open && dialog.dataset.view === "now-playing";
+  }
+
+  function sheetTabs() {
+    return [["now", "Jetzt läuft", "music"], ["queue", "Warteschlange", "list"]].map(([id, label, symbol]) =>
+      `<button type="button" data-action="np-tab" ${identity(id)} aria-pressed="${sheetTab === id}">${icon(symbol, 17)} ${label}</button>`).join("");
+  }
+
   function renderNowPlaying() {
     const body = document.querySelector("#now-playing");
-    if (!dialog.open || dialog.dataset.view !== "now-playing" || !body) return;
-    patch(body, nowPlayingView());
+    if (!sheetOpen() || !body) return;
+    const tabs = document.querySelector("#np-tabs");
+    if (tabs) patch(tabs, sheetTabs());
+    patch(body, sheetTab === "queue" && connected() ? queuePanel() : nowPlayingView());
+  }
+
+  function openNowPlaying(tab) {
+    sheetTab = tab;
+    showDialog(tab === "queue" ? "Warteschlange" : "Jetzt läuft", '<div id="now-playing" class="now-playing"></div>', "now-playing");
+    // A switch between both views takes the place of the title.
+    dialogContent.querySelector("#dialog-title").classList.add("visually-hidden");
+    dialogContent.querySelector(".dialog-heading").insertAdjacentHTML("afterbegin",
+      '<div class="rail-tabs np-tabs" id="np-tabs" role="group" aria-label="Ansicht"></div>');
+    if (tab === "queue") void live.loadQueueItems();
+    renderNowPlaying();
   }
 
   function renderClock() {
@@ -1237,6 +1259,20 @@
     </form>`);
   }
 
+  function showTransfer({ id }) {
+    const room = live.players.find(player => player.player_id === id);
+    const source = room && live.queue(room);
+    if (!source) return;
+    const from = live.leader(room);
+    const { groups, rooms } = roomLists();
+    const choices = [...groups, ...rooms].filter(choice => choice.available !== false &&
+      choice !== from && live.leader(choice) !== from && live.leader(choice).available !== false);
+    showDialog("Musik übertragen", `<p class="dialog-description">Titel und Position von <strong>${escape(targetName(from))}</strong> übernehmen auf:</p>
+      ${choices.length ? `<div class="np-devices">${choices.map(choice =>
+        deviceButton(choice, "transfer-to", `data-source="${escape(source.queue_id)}"`)).join("")}</div>`
+        : '<p class="dialog-description">Kein anderer Raum verfügbar.</p>'}`, "transfer");
+  }
+
   function refreshPlaylistOptions() {
     const form = dialogContent.querySelector("[data-form=add-to-playlist]");
     if (!dialog.open || !form) return;
@@ -1299,14 +1335,9 @@
     }
   }
 
-  function openPanel(name, navigate = false) {
-    panel = name;
-    if (navigate && mobileLayout.matches && route().page !== "raeume") {
-      navigateTo("#raeume");
-      return;
-    }
-    if (panel === "queue") void live.loadQueueItems();
-    render();
+  function showRooms() {
+    if (mobileLayout.matches && route().page !== "raeume") navigateTo("#raeume");
+    else render();
   }
 
   async function enqueue(uri, option) {
@@ -1330,9 +1361,8 @@
       }
     },
     "reload-players": () => live.refresh(),
-    "show-rooms": () => openPanel("rooms", true),
-    "show-queue": () => openPanel("queue"),
-    "open-queue": () => openPanel(panel === "queue" && !mobileLayout.matches ? "rooms" : "queue", true),
+    "show-rooms": showRooms,
+    "open-queue": () => openNowPlaying("queue"),
     "search-tab": ({ id }) => { searchTab = id; render(); },
     "library-tab": ({ id }) => { clearTimeout(searchTimer); libraryTab = id; ensureView(); render(); },
     "show-playlists": () => { libraryTab = "playlists"; searchQueries.delete("bibliothek/playlists"); },
@@ -1344,13 +1374,16 @@
     "activate-ios-media": () => enableSystemMediaAudio(true),
     "disconnect-server": () => api.disconnect(),
     "reconnect-server": () => api.reconnect(),
-    "connected-rooms": () => { dialog.close(); openPanel("rooms", true); },
-    "open-now-playing": () => {
-      showDialog("Jetzt läuft", '<div id="now-playing" class="now-playing"></div>', "now-playing");
+    "connected-rooms": () => { dialog.close(); showRooms(); },
+    "open-now-playing": () => openNowPlaying("now"),
+    "np-tab": ({ id }) => {
+      sheetTab = id;
+      dialogContent.querySelector("#dialog-title").textContent = id === "queue" ? "Warteschlange" : "Jetzt läuft";
+      if (id === "queue") void live.loadQueueItems();
       renderNowPlaying();
+      dialog.scrollTop = 0;
     },
-    "np-queue": () => { dialog.close(); openPanel("queue", true); },
-    "np-rooms": () => { dialog.close(); openPanel("rooms", true); },
+    "np-rooms": () => { dialog.close(); showRooms(); },
     "play-collection": async ({ id }) => {
       await live.play(id, "replace");
       if (library.lookup(id)?.media_type === "playlist") library.refreshHomePlaylists();
@@ -1362,6 +1395,13 @@
     "retry-queue": () => live.loadQueueItems("refresh"),
     "more-queue": () => live.loadQueueItems("more"),
     group: showGroup,
+    "transfer-queue": showTransfer,
+    "transfer-to": async ({ id, source }) => {
+      await live.transferQueue(source, id);
+      dialog.close();
+      live.selectPlayer(id);
+      showToast(`Musik auf ${targetName(live.players.find(player => player.player_id === id))} übertragen`);
+    },
     "close-dialog": () => dialog.close(),
     "track-options": ({ id, playlist, position }) => showTrackOptions(id, playlist, position),
     enqueue: ({ id }) => enqueue(id, "add"),
@@ -1406,10 +1446,6 @@
       if (link.hash === "#suche" && !(mobileTab && isStandalone())) {
         if (route().page === "suche") search.focus({ preventScroll: true });
         else focusSearchOnRoute = true;
-      }
-      if (link.hash === "#raeume") {
-        panel = "rooms";
-        if (route().page === "raeume") render();
       }
       if (mobileTab) {
         event.preventDefault();
@@ -1681,7 +1717,6 @@
     workspace.scrollTop = 0;
     if (!mobile) window.scrollTo(0, 0);
     restoreSearchView();
-    if (route().page === "raeume" && panel === "queue") void live.loadQueueItems();
     ensureView();
     render();
     if (focusSearchOnRoute && route().page === "suche") search.focus({ preventScroll: true });
@@ -1716,9 +1751,9 @@
   live.subscribe(change => {
     if (change === "clock") renderClock();
     else if (change === "queue") {
-      if (panel === "queue") renderRail(route());
+      if (sheetOpen() && sheetTab === "queue") renderNowPlaying();
     } else {
-      if (panel === "queue" && connected()) void live.loadQueueItems();
+      if (sheetOpen() && sheetTab === "queue" && connected()) void live.loadQueueItems();
       render();
     }
     if (change !== "queue") syncSystemMedia();

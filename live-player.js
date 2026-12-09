@@ -258,6 +258,12 @@ const livePlayer = (() => {
     return api.command("player_queues/" + action, { queue_id: activeQueue?.queue_id ?? room.player_id, ...args });
   }
 
+  // Music Assistant moves the items and position of one queue to another target.
+  // Without auto_play the target plays on if the source was playing.
+  function transferQueue(sourceQueueId, targetId) {
+    return api.command("player_queues/transfer", { source_queue_id: sourceQueueId, target_queue_id: targetId }, 45000);
+  }
+
   function syncedDevices(room) {
     return [...players.values()].filter(player => !isGroupPlayer(player) && !player.private && leader(player) === room);
   }
@@ -407,6 +413,6 @@ const livePlayer = (() => {
     get error() { return playerError; },
     subscribe: listener => listeners.add(listener),
     queue, leader, isGroupPlayer, current, selectPlayer, refresh, loadQueueItems, queueId,
-    play, transport, canGroup, members, memberDevices, setGroup, volume, setVolume, canMute, muted, mute,
+    play, transport, transferQueue, canGroup, members, memberDevices, setGroup, volume, setVolume, canMute, muted, mute,
   };
 })();

@@ -467,7 +467,9 @@
   }
 
   function isSyncGroup(room) {
-    return room.provider?.split("--", 1)[0] === "sync_group" || room.player_id.startsWith("syncgroup_");
+    // Sync groups and universal groups of Music Assistant are both shown as rooms and groups.
+    return ["sync_group", "universal_group"].includes(room.provider?.split("--", 1)[0]) ||
+      room.player_id.startsWith("syncgroup_") || room.player_id.startsWith("ugp_");
   }
 
   function roomKind(room) {

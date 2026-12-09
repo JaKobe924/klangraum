@@ -69,8 +69,8 @@ const livePlayer = (() => {
     }
     const online = [...players.values()].filter(player => !player.hide_in_ui && player.available !== false);
     // Klangraum plays on sync groups; fall back to single players only without any.
-    const syncGroups = online.filter(player => player.provider?.split("--", 1)[0] === "sync_group" ||
-      player.player_id.startsWith("syncgroup_"));
+    const syncGroups = online.filter(player => ["sync_group", "universal_group"].includes(player.provider?.split("--", 1)[0]) ||
+      player.player_id.startsWith("syncgroup_") || player.player_id.startsWith("ugp_"));
     const available = syncGroups.length ? syncGroups : online;
     activeId = (available.find(player => player.player_id === preferred) ??
       available.find(player => player.active_source && queues.get(player.active_source)?.state === "playing") ??
@@ -81,7 +81,7 @@ const livePlayer = (() => {
   function isGroupPlayer(room) {
     const provider = room.provider?.split("--", 1)[0];
     return room.type === "group" || provider === "sync_group" || provider === "universal_group" ||
-      room.player_id.startsWith("syncgroup_");
+      room.player_id.startsWith("syncgroup_") || room.player_id.startsWith("ugp_");
   }
 
   function leader(room = players.get(activeId)) {

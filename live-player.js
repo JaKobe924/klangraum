@@ -67,7 +67,11 @@ const livePlayer = (() => {
     } catch {
       // Player selection still works without browser storage.
     }
-    const available = [...players.values()].filter(player => !player.hide_in_ui && player.available !== false);
+    const online = [...players.values()].filter(player => !player.hide_in_ui && player.available !== false);
+    // Klangraum plays on sync groups; fall back to single players only without any.
+    const syncGroups = online.filter(player => player.provider?.split("--", 1)[0] === "sync_group" ||
+      player.player_id.startsWith("syncgroup_"));
+    const available = syncGroups.length ? syncGroups : online;
     activeId = (available.find(player => player.player_id === preferred) ??
       available.find(player => player.active_source && queues.get(player.active_source)?.state === "playing") ??
       available.find(player => (player.playback_state ?? player.state) === "playing") ??
@@ -308,7 +312,7 @@ const livePlayer = (() => {
   function canMute(room, group = false) {
     if (!room || room.available === false) return false;
     if (!group) return room.volume_muted != null || volume(room) !== null;
-    return (api.state.server.schema >= 101 && room.group_volume_muted != null) ||
+    return (api.state.server?.schema >= 101 && room.group_volume_muted != null) ||
       groupDevices(room).some(device => canMute(device));
   }
 
@@ -351,7 +355,7 @@ const livePlayer = (() => {
     const silent = !muted(room, group);
     if (!group) return muteDevice(room, silent);
     const devices = groupDevices(room).filter(device => canMute(device));
-    if (api.state.server.schema < 101) return Promise.all(devices.map(device => muteDevice(device, silent)));
+    if (api.state.server?.schema < 101) return Promise.all(devices.map(device => muteDevice(device, silent)));
     const commands = devices.filter(device => device.volume_muted == null).map(device => muteDevice(device, silent));
     if (room.group_volume_muted != null || devices.some(device => device.volume_muted != null)) {
       commands.push(api.command("players/cmd/group_volume_mute", { player_id: id, muted: silent }));

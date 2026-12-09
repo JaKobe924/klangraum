@@ -20,6 +20,7 @@
     repeatOne: '<path d="m17 2 4 4-4 4m4-4H7a4 4 0 0 0-4 4v1m4 11-4-4 4-4m-4 4h14a4 4 0 0 0 4-4v-1m-10-2 1-1v4"/>',
     volume: '<path d="M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10"/>',
     muted: '<path d="M3 9h4l5-4v14l-5-4H3zm13 1 5 5m0-5-5 5"/>',
+    speakers: '<rect x="3" y="6" width="11" height="15" rx="2"/><circle cx="8.5" cy="15.3" r="2.6"/><path d="M8.5 9.6h.01M10 6V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-5M15.5 6.6h.01M14 10.4a2.6 2.6 0 1 1 0 4.2"/>',
     speaker: '<rect x="6" y="3" width="12" height="18" rx="2"/><circle cx="12" cy="14.3" r="2.9"/><path d="M12 7h.01"/>',
     multiroom: '<rect x="2.5" y="4.5" width="7" height="15" rx="1.6"/><rect x="14.5" y="4.5" width="7" height="15" rx="1.6"/><path d="M9.5 12h5M6 8h.01M18 8h.01"/><circle cx="6" cy="14.5" r="1.5"/><circle cx="18" cy="14.5" r="1.5"/>',
     sofa: '<path d="M5 11V8a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v3M5 18v2m14-2v2"/><path d="M6 18h12a3 3 0 0 0 3-3v-2a2 2 0 0 0-4 0v1H7v-1a2 2 0 0 0-4 0v2a3 3 0 0 0 3 3Z"/>',
@@ -458,11 +459,12 @@
     return `<div class="room-volume">${volumeControls(room, { ...options, output: true })}</div>`;
   }
 
+  function isSyncGroup(room) {
+    return room.provider?.split("--", 1)[0] === "sync_group" || room.player_id.startsWith("syncgroup_");
+  }
+
   function roomKind(room) {
-    const provider = room.provider?.split("--", 1)[0];
-    if (provider === "sync_group" || room.player_id.startsWith("syncgroup_")) {
-      return { label: "Sync-Gruppe", icon: "link" };
-    }
+    if (isSyncGroup(room)) return null;
     if (provider === "hass_players") {
       return { label: "Home Assistant", icon: "home" };
     }
@@ -805,7 +807,7 @@
     return `<article class="room-card${group ? " is-group" : ""}${isActive ? " is-active" : ""}${online ? "" : " is-offline"}" data-room-card="${escape(room.player_id)}" aria-label="${escape(name)}">
       <div class="room-card-heading">
         <button type="button" class="room-select" data-action="select-room" ${attrs} aria-pressed="${isActive}" title="${escape(name)} als Wiedergabeziel wählen">
-          <span class="room-icon">${icon(group ? "link" : kind?.icon ?? "speaker", 21)}</span>
+          <span class="room-icon">${icon(isSyncGroup(room) ? roomIcon(room) : group ? "link" : kind?.icon ?? "speaker", 21)}</span>
           <span class="room-name">
             <strong>${escape(name)}</strong>
             <small>${kind ? `<span class="room-kind">${kind.label}</span> · ` : ""}${playing ? equalizer : ""}${status}${canPlay && sourceLabel(room) ? ` · <span class="room-source">${escape(sourceLabel(room))}</span>` : ""}</small>
@@ -827,20 +829,14 @@
         </button>
         <div class="room-transport" role="group" aria-label="Wiedergabe ${escape(name)}">${trackControls(playback, room.player_id)}</div>
       </div>
-      ${group ? '<p class="room-volume-title">Gruppenlautstärke</p>' : ""}
-      ${roomVolume(room, { group, label: name })}
-      ${members.length ? `<ul class="room-members" aria-label="Lautstärke je Gerät">${devices.map(device => `<li class="room-member">
+      ${devices.length > 1 ? `<p class="room-volume-title">Gruppenlautstärke</p>
+      ${roomVolume(room, { group, label: name })}` : `<p class="room-volume-title">${escape(roomName(devices[0] ?? room))}</p>
+      ${roomVolume(devices[0] ?? room)}`}
+      ${devices.length > 1 ? `<ul class="room-members" aria-label="Lautstärke je Gerät">${devices.map(device => `<li class="room-member">
         <span class="room-member-name">${escape(roomName(device))}${device.available === false ? "<small>Offline</small>" : ""}</span>
         ${roomVolume(device)}
       </li>`).join("")}</ul>` : ""}
     </article>`;
-  }
-
-  function roomSection(title, rooms, emptyMessage, activeTarget) {
-    return `<section class="room-section">
-      <h3>${title}</h3>
-      ${rooms.length ? `<div class="room-list">${rooms.map(room => roomCard(room, activeTarget)).join("")}</div>` : `<p class="queue-empty">${emptyMessage}</p>`}
-    </section>`;
   }
 
   function queuePanel() {
@@ -889,21 +885,13 @@
     return room.available !== false && live.leader(room).available !== false && live.current(room).state === "playing";
   }
 
+  // The rooms Klangraum offers are the sync groups of Music Assistant.
   function roomLists() {
-    const groups = [];
-    const rooms = [];
-    const online = new Set();
     const players = live.players;
-    for (const room of players) {
-      const target = live.leader(room);
-      if (target.available !== false) online.add(target);
-      if (live.isGroupPlayer(room)) groups.push(room);
-      else if (target === room || live.isGroupPlayer(target) || target.hide_in_ui) rooms.push(room);
-    }
-    // Playing targets first; otherwise keep the order Music Assistant reports.
+    // Playing groups first; otherwise keep the order Music Assistant reports.
     const playing = new Set(players.filter(isPlaying));
-    const byPlayback = (a, b) => playing.has(b) - playing.has(a);
-    return { players, groups: groups.sort(byPlayback), rooms: rooms.sort(byPlayback), online };
+    const groups = players.filter(isSyncGroup).sort((a, b) => playing.has(b) - playing.has(a));
+    return { players, groups };
   }
 
   function targetName(room) {
@@ -913,16 +901,18 @@
   }
 
   function renderRail({ page }) {
-    const { players, groups, rooms, online } = roomLists();
+    const { players, groups: syncGroups } = roomLists();
+    const online = syncGroups.filter(room => room.available !== false);
     const activeTarget = live.leader();
     rail.classList.toggle("is-page", page === "raeume");
     patch(rail, `
       <div class="rail-heading">
-        <div><h2>Deine Räume</h2><p>${count(online.size, "Wiedergabeziel online", "Wiedergabeziele online")}</p></div>
+        <div><h2>Deine Räume</h2><p>${count(online.length, "Gruppe online", "Gruppen online")}</p></div>
       </div>
       ${!connected() ? (page === "raeume" ? connectedEmpty() : '<p class="queue-empty">Verbinde Music Assistant, um deine Räume zu sehen.</p>')
-        : players.length ? `${roomSection("Gruppen", groups, "Keine Gruppen vorhanden.", activeTarget)}
-            ${roomSection("Räume", rooms, "Keine Player vorhanden.", activeTarget)}`
+        : players.length ? (syncGroups.length
+            ? `<div class="room-list">${syncGroups.map(room => roomCard(room, activeTarget)).join("")}</div>`
+            : '<p class="queue-empty">Keine Sync-Gruppen vorhanden. Lege sie in Music Assistant unter Player an.</p>')
         : `<p class="queue-empty">${escape(live.loading ? "Player werden geladen …" : live.error || "Music Assistant meldet keine Player für dieses Konto.")}</p>
           ${live.loading ? "" : '<button type="button" class="secondary-button load-more" data-action="reload-players">Räume aktualisieren</button>'}`}`);
   }
@@ -965,7 +955,7 @@
         <span class="player-track-caption">
           <strong>${escape(title)}</strong>
           ${artist ? `<small>${escape(artist)}</small>` : ""}
-          <small class="player-device">${icon(group ? "link" : "speaker", 13)}<span>${escape(device)}</span></small>
+          <small class="player-device">${icon(target ? roomIcon(target) : "speaker", 13)}<span>${escape(device)}</span></small>
         </span>
       </button>
       <div class="transport">
@@ -979,12 +969,17 @@
       </div>`;
   }
 
+  // One speaker for a single player, two speakers for several.
+  function roomIcon(room) {
+    const devices = live.memberDevices(room).length + (live.isGroupPlayer(room) ? 0 : 1);
+    return devices > 1 ? "speakers" : "speaker";
+  }
+
   function deviceButton(room, action, attrs = "", selected = false) {
     const state = live.current(room).state;
     const status = isPlaying(room) ? "Spielt" : state === "paused" ? "Pausiert" : room.powered === false ? "Ausgeschaltet" : "Bereit";
-    const linked = live.isGroupPlayer(room) || live.memberDevices(room).length > 0;
     return `<button type="button" class="np-device${selected ? " is-active" : ""}" data-action="${action}" ${identity(room.player_id)} ${attrs}>
-      <span class="room-icon">${icon(linked ? "link" : "speaker", 18)}</span>
+      <span class="room-icon">${icon(roomIcon(room), 18)}</span>
       <span class="room-name"><strong>${escape(targetName(room))}</strong><small>${isPlaying(room) ? equalizer : ""}${status}${sourceLabel(room) ? ` · <span class="room-source">${escape(sourceLabel(room))}</span>` : ""}</small></span>
       ${selected ? `<span class="room-selected" aria-hidden="true">${icon("check", 13)}</span>` : ""}
     </button>`;
@@ -1000,8 +995,7 @@
     const group = dedicated || members.length > 0;
     const album = typeof item?.album === "string" ? item.album : item?.album?.name ?? "";
     const subtitle = [artistOf(item), album].filter(Boolean).join(" · ");
-    const { groups, rooms } = roomLists();
-    const choices = [...groups, ...rooms].filter(room => room.available !== false);
+    const choices = roomLists().groups.filter(room => room.available !== false);
     const devices = target ? (dedicated ? members : [target, ...members]) : [];
     return `
       <div class="np-art">${item ? artwork(item, "", 512) : `<span class="player-placeholder">${icon("music", 40)}</span>`}</div>
@@ -1009,9 +1003,10 @@
       ${progressBar(current, seekable)}
       <div class="transport-controls np-transport">${modes.shuffle}${trackControls(playback)}${modes.repeat}</div>
       ${target ? `<section class="np-section" aria-label="Lautstärke">
-        <h3>${group ? "Gruppenlautstärke" : "Lautstärke"}</h3>
-        ${roomVolume(target, { group, label: targetName(target) })}
-        ${members.length ? `<ul class="room-members" aria-label="Lautstärke je Gerät">${devices.map(device => `<li class="room-member">
+        ${devices.length > 1 ? `<h3>Gruppenlautstärke</h3>
+        ${roomVolume(target, { group, label: targetName(target) })}` : `<h3>${escape(roomName(devices[0] ?? target))}</h3>
+        ${roomVolume(devices[0] ?? target)}`}
+        ${devices.length > 1 ? `<ul class="room-members" aria-label="Lautstärke je Gerät">${devices.map(device => `<li class="room-member">
           <span class="room-member-name">${escape(roomName(device))}${device.available === false ? "<small>Offline</small>" : ""}</span>
           ${roomVolume(device)}
         </li>`).join("")}</ul>` : ""}
@@ -1283,13 +1278,12 @@
     const source = room && live.queue(room);
     if (!source) return;
     const from = live.leader(room);
-    const { groups, rooms } = roomLists();
-    const choices = [...groups, ...rooms].filter(choice => choice.available !== false &&
+    const choices = roomLists().groups.filter(choice => choice.available !== false &&
       choice !== from && live.leader(choice) !== from && live.leader(choice).available !== false);
     showDialog("Musik übertragen", `<p class="dialog-description">Titel und Position von <strong>${escape(targetName(from))}</strong> übernehmen auf:</p>
       ${choices.length ? `<div class="np-devices">${choices.map(choice =>
         deviceButton(choice, "transfer-to", `data-source="${escape(source.queue_id)}"`)).join("")}</div>`
-        : '<p class="dialog-description">Kein anderer Raum verfügbar.</p>'}`, "transfer");
+        : '<p class="dialog-description">Keine andere Gruppe verfügbar.</p>'}`, "transfer");
   }
 
   function refreshPlaylistOptions() {

@@ -1043,8 +1043,11 @@
           return deviceButton(room, "select-room", `data-key="np-${escape(room.player_id)}" aria-pressed="${selected}"`, selected);
         }).join("")}</div>` : '<p class="queue-empty">Kein Raum verfügbar.</p>'}
       </section>
+      ${queue ? `<section class="np-section" aria-label="Autoplay">
+        <div class="np-section-heading"><h3>Autoplay</h3>${autoplayButton(queue, current)}</div>
+        ${autoplayModes(queue)}
+      </section>` : ""}
       <div class="np-actions">
-        ${autoplayButton(queue, current)}
         <button type="button" class="secondary-button" data-action="np-rooms">${icon("speaker", 17)} Alle Räume</button>
       </div>`;
   }
@@ -1060,7 +1063,69 @@
     const usable = queue && !current.external && (enabled || !repeat);
     const hint = repeat && !enabled ? "Autoplay geht nur, wenn Wiederholen aus ist" : "Ähnliche Musik abspielen, wenn die Warteschlange endet";
     return `<button type="button" class="secondary-button autoplay-button" data-action="autoplay" aria-pressed="${enabled}"
-      title="${hint}" ${usable ? "" : "disabled"}>${icon("autoplay", 17)} Autoplay ${enabled ? "an" : "aus"}</button>`;
+      title="${hint}" ${usable ? "" : "disabled"}>${icon("autoplay", 17)} ${enabled ? "An" : "Aus"}</button>`;
+  }
+
+  // How Music Assistant refills the queue, stored per queue in its configuration.
+  const autoplayConfigs = new Map();
+  const autoplayModeLabels = {
+    global: "Wie in Music Assistant eingestellt",
+    auto: "Automatisch",
+    similar: "Ähnliche Titel",
+    similar_artists: "Ähnliche Künstler",
+    library: "Aus der Bibliothek",
+    playlist: "Aus einer Playlist",
+  };
+
+  async function loadAutoplayConfig(queueId) {
+    const known = autoplayConfigs.get(queueId);
+    autoplayConfigs.set(queueId, { ...known, pending: true });
+    try {
+      const config = await api.command("config/player_queues/get", { queue_id: queueId });
+      const mode = config?.values?.autoplay_mode;
+      const playlist = config?.values?.autoplay_playlist;
+      if (!mode) throw new Error("Autoplay-Modus nicht verfügbar");
+      autoplayConfigs.set(queueId, {
+        mode: mode.value ?? mode.default_value ?? "global",
+        modes: mode.options ?? [],
+        playlist: playlist?.value ?? "",
+        playlists: playlist?.options ?? [],
+      });
+    } catch (error) {
+      // Older servers or accounts without config access: the mode stays as it is set in Music Assistant.
+      autoplayConfigs.set(queueId, { error: error.message || "Nicht verfügbar" });
+    }
+    renderNowPlaying();
+  }
+
+  async function saveAutoplayConfig(queueId, values) {
+    try {
+      await api.command("config/player_queues/save", { queue_id: queueId, values });
+    } catch (error) {
+      showError(error);
+    }
+    await loadAutoplayConfig(queueId);
+  }
+
+  function autoplayModes(queue) {
+    const config = autoplayConfigs.get(queue.queue_id);
+    if (!config) {
+      void loadAutoplayConfig(queue.queue_id);
+      return "";
+    }
+    if (config.error || !config.modes) return "";
+    const order = Object.keys(autoplayModeLabels);
+    const rank = option => order.includes(option.value) ? order.indexOf(option.value) : order.length;
+    const options = [...config.modes].sort((a, b) => rank(a) - rank(b)).map(option => `<option value="${escape(option.value)}" ${option.value === config.mode ? "selected" : ""} ${option.disabled ? "disabled" : ""}>
+      ${escape(autoplayModeLabels[option.value] ?? option.title ?? option.value)}</option>`).join("");
+    const attrs = `data-queue="${escape(queue.queue_id)}" ${config.pending ? "disabled" : ""}`;
+    return `<label class="np-select"><span>Modus</span>
+        <select data-autoplay="autoplay_mode" ${attrs}>${options}</select></label>
+      ${config.mode === "playlist" ? `<label class="np-select"><span>Playlist</span>
+        <select data-autoplay="autoplay_playlist" ${attrs}>
+          <option value="" ${config.playlist ? "" : "selected"} disabled>Playlist wählen</option>
+          ${config.playlists.map(option => `<option value="${escape(option.value)}" ${option.value === config.playlist ? "selected" : ""}>${escape(option.title ?? option.value)}</option>`).join("")}
+        </select></label>` : ""}`;
   }
 
   function sheetOpen() {
@@ -1082,6 +1147,7 @@
 
   function openNowPlaying(tab) {
     sheetTab = tab;
+    autoplayConfigs.clear(); // read the autoplay settings afresh each time the sheet opens
     showDialog(tab === "queue" ? "Warteschlange" : "Jetzt läuft", '<div id="now-playing" class="now-playing"></div>', "now-playing");
     // A switch between both views takes the place of the title.
     dialogContent.querySelector("#dialog-title").classList.add("visually-hidden");
@@ -1596,6 +1662,10 @@
       } catch {
         // The setting can still be used in the active tab.
       }
+      return;
+    }
+    if (target.matches("select[data-autoplay]")) {
+      await saveAutoplayConfig(target.dataset.queue, { [target.dataset.autoplay]: target.value });
       return;
     }
     if (!target.matches("input[type=range]")) return;

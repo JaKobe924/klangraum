@@ -658,7 +658,11 @@ dialog[data-view="now-playing"] { width: min(460px, calc(100vw - 28px)); max-hei
 .np-device.is-active { background: #f4effe; border-color: #d8c8f7; }
 .np-device .room-icon { width: 32px; height: 32px; flex-basis: 32px; }
 .np-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.np-actions .autoplay-button[aria-pressed="true"] { background: #ede5fa; border-color: #cdb9ef; color: #4d31a0; }
+.autoplay-button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 13px; }
+.autoplay-button[aria-pressed="true"] { background: #ede5fa; border-color: #cdb9ef; color: #4d31a0; }
+.np-select { display: grid; grid-template-columns: 70px minmax(0, 1fr); align-items: center; gap: 10px; margin-top: 10px; font-size: .875rem; color: var(--muted); }
+.np-select select { width: 100%; min-height: 39px; border: 1px solid var(--line); border-radius: 8px; padding: 7px 30px 7px 10px; appearance: none; color: var(--ink); background: #f8f5fb url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='m6 8 4 4 4-4' fill='none' stroke='%235935ca' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") right 8px center / 20px no-repeat; }
+@media (max-width: 760px) { .np-select select { font-size: 1rem; } }
 .np-actions .secondary-button { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 6px; }
 @keyframes sheet-in { from { transform: translateY(100%); } }
 .dialog-options { display: grid; gap: 5px; }

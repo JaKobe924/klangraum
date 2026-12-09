@@ -68,8 +68,10 @@
   const toast = document.querySelector("#toast");
   const systemMedia = typeof navigator.mediaSession?.setActionHandler === "function" &&
     typeof MediaMetadata === "function" ? navigator.mediaSession : null;
-  const iosSystemMedia = !!systemMedia && (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+  // Apple devices (iPhone, iPad and Mac) only show media controls while the page
+  // plays audio itself, so Klangraum keeps a quiet audio track running there.
+  const iosSystemMedia = !!systemMedia && (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent) ||
+    /^Mac/.test(navigator.platform));
   const systemMediaKey = "klangraum.system-media";
   const systemMediaCommands = {
     play: "play", pause: "pause", stop: "stop", previoustrack: "previous", nexttrack: "next", seekto: "seek",
@@ -1235,7 +1237,7 @@
           ? "Meldet die Wiedergabe des gewählten Raums an den Browser. Ob der Sperrbildschirm sie anzeigt, hängt vom System ab."
           : "Verfügbar in Browsern mit Unterstützung für die Media Session API."}</p>
         ${iosSystemMedia ? `<div class="system-media-ios" id="system-media-ios" hidden>
-          <p class="connection-help">Für den iOS-Sperrbildschirm nutzt Klangraum eine fast lautlose Audiospur auf diesem Gerät. Du kannst auch direkt einen Raum mit pausiertem Titel antippen.</p>
+          <p class="connection-help">Für den Sperrbildschirm und die Mediensteuerung auf iPhone, iPad und Mac nutzt Klangraum eine fast lautlose Audiospur auf diesem Gerät. Du kannst auch direkt einen Raum mit pausiertem Titel antippen.</p>
           <button type="button" class="secondary-button" data-action="activate-ios-media">Sperrbildschirm aktivieren</button>
           <p class="connection-help" role="status"></p>
         </div>` : ""}`;

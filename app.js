@@ -33,6 +33,7 @@
     check: '<path d="m5 12 4 4L19 6"/>',
     up: '<path d="m6 14 6-6 6 6"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>',
+    reload: '<path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5"/>',
   };
 
   const api = musicAssistant;
@@ -254,6 +255,11 @@
 
   function connectedEmpty() {
     if (api.state.status === "connecting") return empty("link", "Music Assistant wird verbunden …");
+    // With a saved token a page reload reconnects reliably; the token form is only for the first setup.
+    if (api.canReconnect) {
+      return empty("link", "Keine Verbindung zu Music Assistant", api.state.error,
+        `<button class="primary-button" type="button" data-action="reload-page">${icon("reload", 18)} Neu laden</button>`);
+    }
     return empty("link", "Verbinde deinen Music-Assistant-Server",
       api.state.error || "Wähle danach einen Raum und starte Musik aus deiner Bibliothek.",
       '<button class="primary-button" type="button" data-action="server-connection">Server verbinden</button>');
@@ -1137,9 +1143,14 @@
     const labels = {
       idle: "Server verbinden", connecting: "Verbinde …", connected: "Server verbunden", error: "Verbindung prüfen",
     };
+    const reload = (status === "idle" || status === "error") && api.canReconnect;
+    const label = reload ? "Neu laden" : labels[status];
     serverButton.dataset.status = status;
-    serverButton.innerHTML = `${icon(status === "connected" ? "check" : "link", 17)}<span>${labels[status]}</span>`;
-    serverButton.setAttribute("aria-label", `Music Assistant · ${labels[status]}`);
+    serverButton.dataset.action = reload ? "reload-page" : "server-connection";
+    serverButton.innerHTML = `${icon(reload ? "reload" : status === "connected" ? "check" : "link", 17)}<span>${label}</span>`;
+    serverButton.setAttribute("aria-label", reload ? "Seite neu laden und Music Assistant verbinden" : `Music Assistant · ${label}`);
+    serverButton.toggleAttribute("aria-haspopup", !reload);
+    if (!reload) serverButton.setAttribute("aria-haspopup", "dialog");
   }
 
   function renderConnectionDialog() {
@@ -1329,6 +1340,7 @@
     "more-library": () => ensureView("more"),
     "more-playlists": () => library.loadCollection("playlists", "more"),
     "server-connection": showConnection,
+    "reload-page": () => location.reload(),
     "activate-ios-media": () => enableSystemMediaAudio(true),
     "disconnect-server": () => api.disconnect(),
     "reconnect-server": () => api.reconnect(),

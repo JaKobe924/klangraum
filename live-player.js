@@ -284,8 +284,71 @@ const livePlayer = (() => {
     return syncedDevices(room).filter(player => player.available !== false);
   }
 
+  // While a volume slider moves, and shortly after, the app shows the level it asked for:
+  // server updates that are still on their way would otherwise make the sliders jump.
+  const VOLUME_HOLD = 1500;
+  const volumeOverrides = new Map();
+  const groupSnapshots = new Map();
+  let volumeHoldTimer = 0;
+  let previewFrame = 0;
+
+  function heldVolume(id, group) {
+    const held = volumeOverrides.get(id + "|" + group);
+    if (!held) return null;
+    if (held.until > performance.now()) return held.value;
+    volumeOverrides.delete(id + "|" + group);
+    return null;
+  }
+
+  function holdVolume(id, group, value) {
+    volumeOverrides.set(id + "|" + group, { value, until: performance.now() + VOLUME_HOLD });
+  }
+
+  // Shows a volume change at once. For a group the members follow the way Music Assistant
+  // moves them: from the levels when the change began toward 100 (up) or 0 (down), so their
+  // balance stays the same.
+  function previewVolume(id, value, group = false) {
+    const room = players.get(id);
+    if (!room) return;
+    const level = Math.min(100, Math.max(0, Math.round(value)));
+    holdVolume(id, group, level);
+    if (group) {
+      const synced = groupDevices(room);
+      const devices = (synced.length ? synced : memberDevices(room)).filter(device =>
+        device.available !== false && Number.isFinite(volume(device)));
+      let snapshot = groupSnapshots.get(id);
+      if (!snapshot || snapshot.until < performance.now()) {
+        snapshot = { levels: new Map(devices.map(device => [device.player_id, volume(device)])) };
+        groupSnapshots.set(id, snapshot);
+      }
+      snapshot.until = performance.now() + VOLUME_HOLD;
+      const base = Math.max(0, ...snapshot.levels.values());
+      for (const device of devices) {
+        const start = snapshot.levels.get(device.player_id) ?? volume(device);
+        const next = level >= base
+          ? (base >= 100 ? start : Math.round(start + (100 - start) * (level - base) / (100 - base)))
+          : (base === 0 ? 0 : Math.round(start * level / base));
+        holdVolume(device.player_id, false, Math.min(100, Math.max(0, next)));
+      }
+    } else {
+      // a single player changed by hand: the group levels are worked out afresh next time
+      for (const [groupId] of groupSnapshots) {
+        if (members(players.get(groupId) ?? {}).includes(id)) groupSnapshots.delete(groupId);
+      }
+    }
+    clearTimeout(volumeHoldTimer);
+    volumeHoldTimer = setTimeout(() => notify(), VOLUME_HOLD + 50);
+    // at most one redraw per frame while the slider moves
+    if (!previewFrame) previewFrame = requestAnimationFrame(() => {
+      previewFrame = 0;
+      notify();
+    });
+  }
+
   function volume(room, group = false) {
     if (!room) return null;
+    const held = heldVolume(room.player_id, group);
+    if (held !== null) return held;
     let value = group ? room.group_volume : room.volume_level;
     if (group && !Number.isFinite(value)) {
       const levels = groupDevices(room).map(player => player.volume_level).filter(Number.isFinite);
@@ -417,6 +480,6 @@ const livePlayer = (() => {
     get error() { return playerError; },
     subscribe: listener => listeners.add(listener),
     queue, leader, isGroupPlayer, current, selectPlayer, refresh, loadQueueItems, queueId,
-    play, transport, transferQueue, canGroup, members, memberDevices, setGroup, volume, setVolume, canMute, muted, mute,
+    play, transport, transferQueue, canGroup, members, memberDevices, setGroup, volume, setVolume, previewVolume, canMute, muted, mute,
   };
 })();

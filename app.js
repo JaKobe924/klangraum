@@ -1685,7 +1685,10 @@
     }
     const output = target.parentElement.querySelector("output");
     if (output) output.textContent = `${value}%`;
-    if (target.dataset.volume) sendVolume(target);
+    if (target.dataset.volume) {
+      live.previewVolume(target.dataset.volume, value, target.dataset.groupVolume === "true");
+      sendVolume(target);
+    }
   });
 
   document.addEventListener("change", async event => {

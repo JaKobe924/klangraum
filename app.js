@@ -1260,13 +1260,20 @@
       (members.includes(room.player_id) || (!live.isGroupPlayer(room) && room.available !== false && live.canGroup(target, room))));
     const canAdd = candidates.some(room => !members.includes(room.player_id));
     const canEdit = canAdd || candidates.some(room => !fixed.includes(room.player_id));
+    // A player named exactly like its group is that group's leader: list it apart.
+    const sameName = name => name.trim().toLocaleLowerCase("de");
+    const leader = candidates.find(room => sameName(roomName(room)) === sameName(roomName(target)));
+    const players = candidates.filter(room => room !== leader);
+    const options = rooms => rooms.length ? `<div class="group-options">${rooms.map(room => `<label class="group-option">
+        <span>${icon("speaker", 19)} ${escape(roomName(room))}</span>
+        <input type="checkbox" name="room" value="${escape(room.player_id)}" ${members.includes(room.player_id) ? (fixed.includes(room.player_id) ? "checked disabled" : "checked") : ""}>
+      </label>`).join("")}</div>` : '<p class="dialog-description">Keine weiteren Player verfügbar.</p>';
     showDialog("Player hinzufügen", `<form data-form="group">
       <input type="hidden" name="target" value="${escape(target.player_id)}">
       <p class="dialog-description">Gemeinsame Wiedergabe mit <strong>${escape(roomName(target))}</strong></p>
-      ${candidates.length ? `<div class="group-options">${candidates.map(room => `<label class="group-option">
-        <span>${icon("speaker", 19)} ${escape(roomName(room))}</span>
-        <input type="checkbox" name="room" value="${escape(room.player_id)}" ${members.includes(room.player_id) ? (fixed.includes(room.player_id) ? "checked disabled" : "checked") : ""}>
-      </label>`).join("")}</div>` : ""}
+      ${candidates.length ? (leader
+        ? `<p class="queue-caption">Leader</p>${options([leader])}<p class="queue-caption">Player</p>${options(players)}`
+        : options(candidates)) : ""}
       ${canAdd ? "" : '<p class="dialog-description">Keine weiteren kompatiblen Player verfügbar.</p>'}
       ${canEdit ? '<button class="primary-button dialog-primary" type="submit">Speichern</button>' : ""}
       <p class="form-error" role="alert" hidden></p>

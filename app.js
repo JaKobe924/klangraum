@@ -199,7 +199,7 @@
   function renderNavigation({ page, uri }) {
     const playlists = library.collection("playlists")?.items ?? [];
     const online = live.players.filter(room => room.available !== false).length;
-    sidebar.innerHTML = `
+    patch(sidebar, `
       <a class="brand" href="#uebersicht">${brand}</a>
       <nav class="side-nav" aria-label="Hauptnavigation">
         <h2 class="nav-label">Menü</h2>
@@ -209,7 +209,7 @@
         <div class="nav-caption"><h2 class="nav-label">Deine Playlists</h2>${button("plus", "Playlist erstellen", "new-playlist")}</div>
         ${playlists.slice(0, 8).map(item => `<a class="nav-link playlist-link${uri === item.uri ? " is-active" : ""}" href="${href(item.uri)}" ${uri === item.uri ? 'aria-current="page"' : ""}>${icon("music", 16)}<span>${escape(item.name)}</span></a>`).join("")}
       </nav>` : ""}
-      <a class="sidebar-rooms" href="#raeume"><span class="sidebar-room-icon">${icon("speaker", 19)}</span><span><strong>${escape(api.state.server?.name ?? "Music Assistant")}</strong><small>${connected() ? count(online, "Raum online", "Räume online") : "Keine Verbindung"}</small></span></a>`;
+      <a class="sidebar-rooms" href="#raeume"><span class="sidebar-room-icon">${icon("speaker", 19)}</span><span><strong>${escape(api.state.server?.name ?? "Music Assistant")}</strong><small>${connected() ? count(online, "Raum online", "Räume online") : "Keine Verbindung"}</small></span></a>`);
 
     if (!mobileNav.firstElementChild) mobileNav.innerHTML = mobileNavigation.map(item => navLink(item, page)).join("");
     for (const link of mobileNav.children) {
@@ -235,10 +235,12 @@
     return empty("music", title, fallback);
   }
 
+  const failedArtwork = new Set();
+
   function artwork(item, extra = "", size = 300) {
     const url = library.artwork(item, size);
     const art = item?.media_type === "radio" ? "art-migration" : item?.media_type === "playlist" ? "art-colour" : "art-spaces";
-    return `<span class="artwork ${art} ${extra}" aria-hidden="true"><i></i>${url ? `<img src="${escape(url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ""}</span>`;
+    return `<span class="artwork ${art} ${extra}" aria-hidden="true"><i></i>${url && !failedArtwork.has(url) ? `<img src="${escape(url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ""}</span>`;
   }
 
   function mediaOf(queueItem) {
@@ -418,7 +420,7 @@
     main.hidden = page === "raeume";
     if (main.hidden) return;
     if (!connected()) {
-      main.innerHTML = pageHeading({ medium: "Bibliothek", uebersicht: "Übersicht", suche: "Suche", bibliothek: "Bibliothek" }[page]) + connectedEmpty();
+      patch(main, pageHeading({ medium: "Bibliothek", uebersicht: "Übersicht", suche: "Suche", bibliothek: "Bibliothek" }[page]) + connectedEmpty());
       return;
     }
     const views = {
@@ -427,7 +429,7 @@
       bibliothek: collectionPage,
       medium: () => detailPage(uri),
     };
-    main.innerHTML = views[page]();
+    patch(main, views[page]());
   }
 
   function volumeControls(room, { group = false, label = roomName(room), output = false } = {}) {
@@ -859,7 +861,11 @@
     </div>`;
   }
 
-  function renderRail({ page }) {
+  function isPlaying(room) {
+    return room.available !== false && live.leader(room).available !== false && live.current(room).state === "playing";
+  }
+
+  function roomLists() {
     const groups = [];
     const rooms = [];
     const online = new Set();
@@ -870,9 +876,23 @@
       if (live.isGroupPlayer(room)) groups.push(room);
       else if (target === room || live.isGroupPlayer(target) || target.hide_in_ui) rooms.push(room);
     }
+    // Playing targets first; otherwise keep the order Music Assistant reports.
+    const playing = new Set(players.filter(isPlaying));
+    const byPlayback = (a, b) => playing.has(b) - playing.has(a);
+    return { players, groups: groups.sort(byPlayback), rooms: rooms.sort(byPlayback), online };
+  }
+
+  function targetName(room) {
+    if (!room) return "Kein Raum";
+    if (live.isGroupPlayer(room)) return roomName(room);
+    return [room, ...live.memberDevices(room)].map(roomName).join(" + ");
+  }
+
+  function renderRail({ page }) {
+    const { players, groups, rooms, online } = roomLists();
     const activeTarget = live.leader();
     rail.classList.toggle("is-page", page === "raeume");
-    rail.innerHTML = `
+    patch(rail, `
       <div class="rail-tabs" aria-label="Seitenleiste">
         <button type="button" data-action="show-rooms" aria-pressed="${panel === "rooms"}">${icon("speaker", 17)} Räume</button>
         <button type="button" data-action="show-queue" aria-pressed="${panel === "queue"}">${icon("list", 17)} Warteschlange</button>
@@ -885,32 +905,53 @@
         : players.length ? `${roomSection("Gruppen", groups, "Keine Gruppen vorhanden.", activeTarget)}
             ${roomSection("Räume", rooms, "Keine Player vorhanden.", activeTarget)}`
         : `<p class="queue-empty">${escape(live.loading ? "Player werden geladen …" : live.error || "Music Assistant meldet keine Player für dieses Konto.")}</p>
-          ${live.loading ? "" : '<button type="button" class="secondary-button load-more" data-action="reload-players">Räume aktualisieren</button>'}`}`;
+          ${live.loading ? "" : '<button type="button" class="secondary-button load-more" data-action="reload-players">Räume aktualisieren</button>'}`}`);
+  }
+
+  function modeButtons(queue, current) {
+    const repeat = queue?.repeat_mode ?? "off";
+    const usable = queue && !current.external ? "" : "disabled";
+    return {
+      shuffle: button("shuffle", "Zufällige Wiedergabe", "shuffle", `aria-pressed="${!!queue?.shuffle_enabled}" ${usable}`, "aux-control"),
+      repeat: button(repeat === "one" ? "repeatOne" : "repeat", "Wiederholen · " + ({ off: "aus", all: "alle Titel", one: "aktueller Titel" }[repeat] ?? "aus"),
+        "repeat", `aria-pressed="${repeat !== "off"}" ${usable}`, "aux-control"),
+    };
+  }
+
+  function progressPercent(current) {
+    return current.duration ? Math.min(100, current.elapsed / current.duration * 100) : 0;
+  }
+
+  function progressBar(current, seekable) {
+    return `<div class="progress"><span data-elapsed>${time(current.elapsed)}</span>
+      <input type="range" data-progress min="0" max="${Math.max(1, Math.floor(current.duration))}" step="1" value="${Math.floor(current.elapsed)}" style="--fill:${progressPercent(current)}%" aria-label="Wiedergabeposition" aria-valuetext="${time(current.elapsed)}" ${seekable ? "" : "disabled"}>
+      <span>${current.duration ? time(current.duration) : "–"}</span>
+    </div>`;
   }
 
   function renderPlayer() {
     const playback = roomPlayback();
     const { current, item, queue, target, seekable } = playback;
-    const repeat = queue?.repeat_mode ?? "off";
-    const progress = current.duration ? current.elapsed / current.duration * 100 : 0;
     const group = !!target && (live.isGroupPlayer(target) || live.memberDevices(target).length > 0);
     const volume = volumeControls(target, { group, label: "Wiedergabeziel" });
+    const modes = modeButtons(queue, current);
+    const title = item ? nameOf(item) : "Kein Titel";
+    const artist = artistOf(item);
+    const device = connected() ? targetName(target) : "Keine Serververbindung";
     return `
-      <div class="player-track">
+      <span class="player-line" aria-hidden="true"><i style="width:${progressPercent(current)}%"></i></span>
+      <button type="button" class="player-track" data-action="open-now-playing" aria-haspopup="dialog"
+        aria-label="${escape(`${title} · ${device} · Wiedergabe öffnen`)}" ${connected() ? "" : "disabled"}>
         ${item ? artwork(item, "", 96) : `<span class="player-placeholder">${icon("music", 22)}</span>`}
-        <div class="player-track-caption"><strong>${escape(item ? nameOf(item) : "Kein Titel")}</strong><small>${escape(artistOf(item) || (connected() ? roomName(live.active) : "Keine Serververbindung"))}</small></div>
-      </div>
+        <span class="player-track-caption">
+          <strong>${escape(title)}</strong>
+          ${artist ? `<small>${escape(artist)}</small>` : ""}
+          <small class="player-device">${icon(group ? "link" : "speaker", 13)}<span>${escape(device)}</span></small>
+        </span>
+      </button>
       <div class="transport">
-        <div class="transport-controls">
-          ${button("shuffle", "Zufällige Wiedergabe", "shuffle", `aria-pressed="${!!queue?.shuffle_enabled}" ${queue && !current.external ? "" : "disabled"}`, "aux-control")}
-          ${trackControls(playback)}
-          ${button(repeat === "one" ? "repeatOne" : "repeat", "Wiederholen · " + ({ off: "aus", all: "alle Titel", one: "aktueller Titel" }[repeat] ?? "aus"),
-            "repeat", `aria-pressed="${repeat !== "off"}" ${queue && !current.external ? "" : "disabled"}`, "aux-control")}
-        </div>
-        <div class="progress"><span id="elapsed">${time(current.elapsed)}</span>
-          <input type="range" id="progress-slider" min="0" max="${Math.max(1, Math.floor(current.duration))}" step="1" value="${Math.floor(current.elapsed)}" style="--fill:${progress}%" aria-label="Wiedergabeposition" aria-valuetext="${time(current.elapsed)}" ${seekable ? "" : "disabled"}>
-          <span>${current.duration ? time(current.duration) : "–"}</span>
-        </div>
+        <div class="transport-controls">${modes.shuffle}${trackControls(playback)}${modes.repeat}</div>
+        ${progressBar(current, seekable)}
       </div>
       <div class="player-extras">
         ${button("list", "Warteschlange anzeigen", "open-queue", `aria-pressed="${panel === "queue"}"`)}
@@ -919,14 +960,135 @@
       </div>`;
   }
 
+  function nowPlayingView() {
+    if (!connected()) return empty("link", "Keine Serververbindung");
+    const playback = roomPlayback();
+    const { current, item, queue, target, seekable } = playback;
+    const modes = modeButtons(queue, current);
+    const dedicated = !!target && live.isGroupPlayer(target);
+    const members = target ? live.memberDevices(target) : [];
+    const group = dedicated || members.length > 0;
+    const album = typeof item?.album === "string" ? item.album : item?.album?.name ?? "";
+    const subtitle = [artistOf(item), album].filter(Boolean).join(" · ");
+    const { groups, rooms } = roomLists();
+    const choices = [...groups, ...rooms].filter(room => room.available !== false);
+    const devices = target ? (dedicated ? members : [target, ...members]) : [];
+    return `
+      <div class="np-art">${item ? artwork(item, "", 512) : `<span class="player-placeholder">${icon("music", 40)}</span>`}</div>
+      <div class="np-caption"><strong>${escape(item ? nameOf(item) : "Kein Titel")}</strong>${subtitle ? `<small>${escape(subtitle)}</small>` : ""}</div>
+      ${progressBar(current, seekable)}
+      <div class="transport-controls np-transport">${modes.shuffle}${trackControls(playback)}${modes.repeat}</div>
+      ${target ? `<section class="np-section" aria-label="Lautstärke">
+        <h3>${group ? "Gruppenlautstärke" : "Lautstärke"}</h3>
+        ${roomVolume(target, { group, label: targetName(target) })}
+        ${members.length ? `<ul class="room-members" aria-label="Lautstärke je Gerät">${devices.map(device => `<li class="room-member">
+          <span class="room-member-name">${escape(roomName(device))}${device.available === false ? "<small>Offline</small>" : ""}</span>
+          ${roomVolume(device)}
+        </li>`).join("")}</ul>` : ""}
+      </section>` : ""}
+      <section class="np-section" aria-label="Wiedergabegerät">
+        <div class="np-section-heading"><h3>Wiedergabegerät</h3>
+          ${target ? button("multiroom", `Weitere Player zu ${targetName(target)} hinzufügen`, "group", identity(target.player_id), "room-add") : ""}</div>
+        ${choices.length ? `<div class="np-devices">${choices.map(room => {
+          const selected = room === target || room === live.active;
+          const state = live.current(room).state;
+          const status = isPlaying(room) ? "Spielt" : state === "paused" ? "Pausiert" : room.powered === false ? "Ausgeschaltet" : "Bereit";
+          const linked = live.isGroupPlayer(room) || live.memberDevices(room).length > 0;
+          return `<button type="button" class="np-device${selected ? " is-active" : ""}" data-action="select-room" ${identity(room.player_id)}
+            data-key="np-${escape(room.player_id)}" aria-pressed="${selected}">
+            <span class="room-icon">${icon(linked ? "link" : "speaker", 18)}</span>
+            <span class="room-name"><strong>${escape(targetName(room))}</strong><small>${isPlaying(room) ? equalizer : ""}${status}</small></span>
+            ${selected ? `<span class="room-selected" aria-hidden="true">${icon("check", 13)}</span>` : ""}
+          </button>`;
+        }).join("")}</div>` : '<p class="queue-empty">Kein Raum verfügbar.</p>'}
+      </section>
+      <div class="np-actions">
+        <button type="button" class="secondary-button" data-action="np-queue">${icon("list", 17)} Warteschlange</button>
+        <button type="button" class="secondary-button" data-action="np-rooms">${icon("speaker", 17)} Alle Räume</button>
+      </div>`;
+  }
+
+  function renderNowPlaying() {
+    const body = document.querySelector("#now-playing");
+    if (!dialog.open || dialog.dataset.view !== "now-playing" || !body) return;
+    patch(body, nowPlayingView());
+  }
+
   function renderClock() {
-    const slider = document.querySelector("#progress-slider");
-    if (!slider || slider === sliderInUse) return;
-    const elapsed = Math.floor(live.current().elapsed);
-    slider.value = Math.min(elapsed, Number(slider.max));
-    slider.style.setProperty("--fill", `${Number(slider.value) / Number(slider.max) * 100}%`);
-    slider.setAttribute("aria-valuetext", time(elapsed));
-    document.querySelector("#elapsed").textContent = time(elapsed);
+    const current = live.current();
+    const seconds = Math.floor(current.elapsed);
+    for (const slider of document.querySelectorAll("[data-progress]")) {
+      if (slider === sliderInUse) continue;
+      slider.value = Math.min(seconds, Number(slider.max));
+      slider.style.setProperty("--fill", `${Number(slider.value) / Number(slider.max) * 100}%`);
+      slider.setAttribute("aria-valuetext", time(seconds));
+      const label = slider.parentElement.querySelector("[data-elapsed]");
+      if (label) label.textContent = time(seconds);
+    }
+    const line = player.querySelector(".player-line i");
+    if (line) line.style.width = `${progressPercent(current)}%`;
+  }
+
+  // Updates patch the rendered markup into the live DOM instead of replacing it.
+  // Running animations, loaded artwork, focus and a slider in use survive that.
+  function keyOf(node) {
+    return node.nodeType === Node.ELEMENT_NODE ? node.dataset?.roomCard ?? node.dataset?.key ?? "" : "";
+  }
+
+  function sameKind(from, to) {
+    return from.nodeType === to.nodeType && from.nodeName === to.nodeName &&
+      (from.nodeName !== "INPUT" || from.type === to.type);
+  }
+
+  function morphNode(from, to) {
+    if (from === sliderInUse) return;
+    if (from.nodeType !== Node.ELEMENT_NODE) {
+      if (from.nodeValue !== to.nodeValue) from.nodeValue = to.nodeValue;
+      return;
+    }
+    for (const { name } of [...from.attributes]) {
+      if (!to.hasAttribute(name)) from.removeAttribute(name);
+    }
+    for (const { name, value } of to.attributes) {
+      if (from.getAttribute(name) !== value) from.setAttribute(name, value);
+    }
+    if (from.nodeName === "INPUT") {
+      if (from.value !== to.value) from.value = to.value;
+      if (from.checked !== to.checked) from.checked = to.checked;
+    }
+    morphChildren(from, to);
+  }
+
+  function morphChildren(from, to) {
+    const keyed = new Map();
+    for (const child of from.children) {
+      const key = keyOf(child);
+      if (key) keyed.set(key, child);
+    }
+    let cursor = from.firstChild;
+    for (const next of [...to.childNodes]) {
+      const key = keyOf(next);
+      const match = key ? keyed.get(key) : cursor && !keyOf(cursor) && sameKind(cursor, next) ? cursor : null;
+      if (match && sameKind(match, next)) {
+        keyed.delete(key);
+        if (match === cursor) cursor = cursor.nextSibling;
+        else from.insertBefore(match, cursor);
+        morphNode(match, next);
+      } else {
+        from.insertBefore(next, cursor);
+      }
+    }
+    while (cursor) {
+      const following = cursor.nextSibling;
+      cursor.remove();
+      cursor = following;
+    }
+  }
+
+  function patch(element, html) {
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    morphChildren(element, template.content);
   }
 
   function render() {
@@ -938,8 +1100,9 @@
     renderSearchBar(current);
     renderNavigation(current);
     renderMain(current);
-    if (!rail.contains(sliderInUse)) renderRail(current);
-    if (!player.contains(sliderInUse)) player.innerHTML = renderPlayer();
+    renderRail(current);
+    patch(player, renderPlayer());
+    renderNowPlaying();
     document.body.classList.toggle("rooms-page", current.page === "raeume");
     if (!scope || !key || dialog.open || active === main || active?.isConnected) return;
     const candidates = [...scope.querySelectorAll("a, button, input")];
@@ -963,10 +1126,10 @@
   }
 
   function showDialog(title, body, view = "") {
-    dialogOpener = document.activeElement;
+    if (!dialog.open) dialogOpener = document.activeElement;
     dialog.dataset.view = view;
     dialogContent.innerHTML = `<div class="dialog-heading"><h2 id="dialog-title">${escape(title)}</h2>${button("close", "Schließen", "close-dialog")}</div>${body}`;
-    dialog.showModal();
+    if (!dialog.open) dialog.showModal();
   }
 
   function renderServerButton() {
@@ -1170,6 +1333,12 @@
     "disconnect-server": () => api.disconnect(),
     "reconnect-server": () => api.reconnect(),
     "connected-rooms": () => { dialog.close(); openPanel("rooms", true); },
+    "open-now-playing": () => {
+      showDialog("Jetzt läuft", '<div id="now-playing" class="now-playing"></div>', "now-playing");
+      renderNowPlaying();
+    },
+    "np-queue": () => { dialog.close(); openPanel("queue", true); },
+    "np-rooms": () => { dialog.close(); openPanel("rooms", true); },
     "play-collection": async ({ id }) => {
       await live.play(id, "replace");
       if (library.lookup(id)?.media_type === "playlist") library.refreshHomePlaylists();
@@ -1238,6 +1407,11 @@
     }
 
     const control = event.target.closest("[data-action]");
+    if (!control && mobileLayout.matches && connected() && player.contains(event.target) && !event.target.closest("input")) {
+      // On phones the whole playback bar opens the larger view.
+      actions["open-now-playing"]();
+      return;
+    }
     if (!control || control.disabled) return;
     try {
       await actions[control.dataset.action]?.(control.dataset);
@@ -1255,14 +1429,54 @@
   document.addEventListener("pointerup", releaseSlider);
   document.addEventListener("pointercancel", releaseSlider);
 
+  // Volume follows the slider while it moves: at most one command at a time
+  // per player, sending the latest position every 120 ms and once at release.
+  const volumeSends = new Map();
+
+  function sendVolume(target, final = false) {
+    const id = target.dataset.volume;
+    const group = target.dataset.groupVolume === "true";
+    const key = JSON.stringify([id, group]);
+    let state = volumeSends.get(key);
+    if (!state) volumeSends.set(key, state = { value: null, sent: null, last: 0, busy: false, timer: 0 });
+    state.value = Number(target.value);
+    clearTimeout(state.timer);
+    const run = async () => {
+      if (state.busy) {
+        state.timer = setTimeout(run, 40);
+        return;
+      }
+      const value = state.value;
+      state.value = null;
+      if (value === null || value === state.sent) return;
+      state.busy = true;
+      state.last = performance.now();
+      try {
+        await live.setVolume(id, value, group);
+        state.sent = value;
+      } catch (error) {
+        state.sent = null;
+        showError(error);
+        render();
+      } finally {
+        state.busy = false;
+      }
+    };
+    state.timer = setTimeout(run, final ? 0 : Math.max(0, 120 - (performance.now() - state.last)));
+  }
+
   document.addEventListener("input", event => {
     const { target } = event;
     if (!target.matches("input[type=range]")) return;
     target.style.setProperty("--fill", `${Number(target.value) / Number(target.max) * 100}%`);
     const value = Number(target.value);
-    if (target.id === "progress-slider") document.querySelector("#elapsed").textContent = time(value);
+    if (target.hasAttribute("data-progress")) {
+      const label = target.parentElement.querySelector("[data-elapsed]");
+      if (label) label.textContent = time(value);
+    }
     const output = target.parentElement.querySelector("output");
     if (output) output.textContent = `${value}%`;
+    if (target.dataset.volume) sendVolume(target);
   });
 
   document.addEventListener("change", async event => {
@@ -1277,11 +1491,13 @@
       return;
     }
     if (!target.matches("input[type=range]")) return;
-    const value = Number(target.value);
-    const id = target.dataset.volume;
+    if (target.dataset.volume) {
+      sendVolume(target, true);
+      return;
+    }
+    if (!target.hasAttribute("data-progress")) return;
     try {
-      if (target.id === "progress-slider") await live.transport("seek", { position: value });
-      else if (id) await live.setVolume(id, value, target.dataset.groupVolume === "true");
+      await live.transport("seek", { position: Number(target.value) });
     } catch (error) {
       showError(error);
       render();
@@ -1323,7 +1539,9 @@
   });
 
   document.addEventListener("error", event => {
-    if (event.target.matches?.(".artwork img")) event.target.remove();
+    if (!event.target.matches?.(".artwork img")) return;
+    failedArtwork.add(event.target.getAttribute("src"));
+    event.target.remove();
   }, true);
 
   dialog.addEventListener("close", () => {

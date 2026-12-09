@@ -446,6 +446,7 @@ h1 { font-size: clamp(2.05rem, 3vw, 2.85rem); line-height: 1.08; }
 .rooms-page .work-grid { grid-template-columns: minmax(0, 1fr); }
 .rooms-page .room-rail { width: min(100%, 1040px); margin-inline: auto; border: 0; background: transparent; padding: 29px 31px; }
 .rooms-page .rail-tabs { max-width: 390px; }
+.room-tabs { margin-bottom: 14px; }
 .rooms-page .room-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 12px; }
 .rooms-page .queue-body { max-width: 610px; }
 @media (pointer: coarse) {

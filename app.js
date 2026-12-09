@@ -97,6 +97,7 @@
   const identity = uri => `data-id="${escape(uri)}"`;
   const searchQueries = new Map();
   let sheetTab = "now";
+  let roomTab = "rooms";
   let libraryTab = "albums";
   let searchTab = "all";
   let focusSearchOnRoute = false;
@@ -903,6 +904,12 @@
   function renderRail({ page }) {
     const { players, groups: syncGroups } = roomLists();
     const online = syncGroups.filter(room => room.available !== false);
+    // A room is a sync group named like one of its players; every other sync group is a group.
+    const sameName = name => name.trim().toLocaleLowerCase("de");
+    const playerNames = new Set(players.filter(room => !live.isGroupPlayer(room)).map(room => sameName(roomName(room))));
+    const shown = syncGroups.filter(room => playerNames.has(sameName(roomName(room))) === (roomTab === "rooms"));
+    const tabs = [["rooms", "Räume", "speaker"], ["groups", "Gruppen", "speakers"]].map(([id, label, symbol]) =>
+      `<button type="button" data-action="room-tab" ${identity(id)} aria-pressed="${roomTab === id}">${icon(symbol, 17)} ${label}</button>`).join("");
     const activeTarget = live.leader();
     rail.classList.toggle("is-page", page === "raeume");
     patch(rail, `
@@ -910,9 +917,10 @@
         <div><h2>Deine Räume</h2><p>${count(online.length, "Gruppe online", "Gruppen online")}</p></div>
       </div>
       ${!connected() ? (page === "raeume" ? connectedEmpty() : '<p class="queue-empty">Verbinde Music Assistant, um deine Räume zu sehen.</p>')
-        : players.length ? (syncGroups.length
-            ? `<div class="room-list">${syncGroups.map(room => roomCard(room, activeTarget)).join("")}</div>`
-            : '<p class="queue-empty">Keine Sync-Gruppen vorhanden. Lege sie in Music Assistant unter Player an.</p>')
+        : players.length ? `<div class="rail-tabs room-tabs" role="group" aria-label="Ansicht">${tabs}</div>
+          ${shown.length
+            ? `<div class="room-list">${shown.map(room => roomCard(room, activeTarget)).join("")}</div>`
+            : `<p class="queue-empty">${roomTab === "rooms" ? "Keine Räume vorhanden." : "Keine Gruppen vorhanden."} Lege Sync-Gruppen in Music Assistant unter Player an.</p>`}`
         : `<p class="queue-empty">${escape(live.loading ? "Player werden geladen …" : live.error || "Music Assistant meldet keine Player für dieses Konto.")}</p>
           ${live.loading ? "" : '<button type="button" class="secondary-button load-more" data-action="reload-players">Räume aktualisieren</button>'}`}`);
   }
@@ -1396,6 +1404,10 @@
     "reconnect-server": () => api.reconnect(),
     "connected-rooms": () => { dialog.close(); showRooms(); },
     "open-now-playing": () => openNowPlaying("now"),
+    "room-tab": ({ id }) => {
+      roomTab = id;
+      render();
+    },
     "np-tab": ({ id }) => {
       sheetTab = id;
       dialogContent.querySelector("#dialog-title").textContent = id === "queue" ? "Warteschlange" : "Jetzt läuft";

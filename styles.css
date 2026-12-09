@@ -646,6 +646,8 @@ dialog[data-view="now-playing"] { width: min(460px, calc(100vw - 28px)); max-hei
 .np-section { display: grid; gap: 8px; padding-top: 13px; border-top: 1px solid var(--line); }
 .np-section h3 { margin: 0; font-size: .875rem; font-weight: 700; }
 .np-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.np-heading-actions { display: flex; gap: 6px; }
+.room-source { color: #563990; font-weight: 680; }
 .np-section .room-add { min-width: 38px; min-height: 38px; border: 1px solid #e4d8f3; color: #563990; background: #f4effb; }
 .np-section .room-volume { margin: 0; }
 .np-section .room-members { margin: 0; }

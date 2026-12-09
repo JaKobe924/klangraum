@@ -808,7 +808,7 @@
           <span class="room-icon">${icon(group ? "link" : kind?.icon ?? "speaker", 21)}</span>
           <span class="room-name">
             <strong>${escape(name)}</strong>
-            <small>${kind ? `<span class="room-kind">${kind.label}</span> · ` : ""}${playing ? equalizer : ""}${status}</small>
+            <small>${kind ? `<span class="room-kind">${kind.label}</span> · ` : ""}${playing ? equalizer : ""}${status}${canPlay && sourceLabel(room) ? ` · <span class="room-source">${escape(sourceLabel(room))}</span>` : ""}</small>
             ${activeGroup ? `<small title="${escape(activeGroup)}">In ${escape(activeGroup)}</small>` : ""}
           </span>
           ${isActive ? `<span class="room-selected" aria-hidden="true">${icon("check", 13)}</span>` : ""}
@@ -868,6 +868,21 @@
       ${list?.error ? '<button class="secondary-button load-more" data-action="retry-queue">Erneut laden</button>' : ""}
       ${list?.more && !list.error ? `<button class="secondary-button load-more" data-action="more-queue" ${list.pending ? "disabled" : ""}>Mehr anzeigen</button>` : ""}
     </div>`;
+  }
+
+  // Where the music of a player comes from: its Music Assistant queue ("App") or
+  // a source of the player or a plugin, such as Spotify Connect or AirPlay.
+  function sourceLabel(room) {
+    const target = live.leader(room);
+    const current = live.current(room);
+    if (!target || !current.item) return "";
+    if (!current.external) return "App";
+    const id = target.active_source ?? target.current_media?.source_id ?? "";
+    const source = (target.source_list ?? []).find(entry => entry.id === id);
+    const hint = [source?.name, id, target.current_media?.uri].filter(Boolean).join(" ");
+    if (/spotify/i.test(hint)) return "Spotify";
+    if (/airplay|shairport/i.test(hint)) return "AirPlay";
+    return source?.name || "";
   }
 
   function isPlaying(room) {
@@ -970,7 +985,7 @@
     const linked = live.isGroupPlayer(room) || live.memberDevices(room).length > 0;
     return `<button type="button" class="np-device${selected ? " is-active" : ""}" data-action="${action}" ${identity(room.player_id)} ${attrs}>
       <span class="room-icon">${icon(linked ? "link" : "speaker", 18)}</span>
-      <span class="room-name"><strong>${escape(targetName(room))}</strong><small>${isPlaying(room) ? equalizer : ""}${status}</small></span>
+      <span class="room-name"><strong>${escape(targetName(room))}</strong><small>${isPlaying(room) ? equalizer : ""}${status}${sourceLabel(room) ? ` · <span class="room-source">${escape(sourceLabel(room))}</span>` : ""}</small></span>
       ${selected ? `<span class="room-selected" aria-hidden="true">${icon("check", 13)}</span>` : ""}
     </button>`;
   }
@@ -1003,7 +1018,11 @@
       </section>` : ""}
       <section class="np-section" aria-label="Wiedergabegerät">
         <div class="np-section-heading"><h3>Wiedergabegerät</h3>
-          ${target ? button("multiroom", `Weitere Player zu ${targetName(target)} hinzufügen`, "group", identity(target.player_id), "room-add") : ""}</div>
+          ${target ? `<span class="np-heading-actions">
+            ${button("transfer", `Musik von ${targetName(target)} übertragen`, "transfer-queue",
+              `${identity(live.active.player_id)} ${!current.external && (queue?.items ?? 0) > 0 ? "" : "disabled"}`, "room-add")}
+            ${button("multiroom", `Weitere Player zu ${targetName(target)} hinzufügen`, "group", identity(target.player_id), "room-add")}
+          </span>` : ""}</div>
         ${choices.length ? `<div class="np-devices">${choices.map(room => {
           const selected = room === target || room === live.active;
           return deviceButton(room, "select-room", `data-key="np-${escape(room.player_id)}" aria-pressed="${selected}"`, selected);

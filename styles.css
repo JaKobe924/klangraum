@@ -808,6 +808,17 @@ dialog[data-view="now-playing"] { width: min(460px, calc(100vw - 28px)); max-hei
     padding-bottom: calc(21px + env(safe-area-inset-bottom, 0px));
   }
   dialog[data-view="now-playing"][open] { animation: sheet-in .26s cubic-bezier(.2, .8, .2, 1); }
+  dialog[data-view="now-playing"] { transition: transform .2s ease-out; padding-top: 10px; overscroll-behavior-y: none; }
+  dialog[data-view="now-playing"].is-dragging { transition: none; }
+  dialog[data-view="now-playing"] #dialog-content::before {
+    display: block;
+    width: 38px;
+    height: 5px;
+    margin: 0 auto 10px;
+    border-radius: 3px;
+    background: #d9d0e4;
+    content: "";
+  }
   .mobile-nav {
     display: flex;
     z-index: 5;

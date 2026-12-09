@@ -1568,6 +1568,65 @@
     if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
   });
 
+  // On phones the "Jetzt läuft" sheet follows the finger downwards and closes
+  // once pulled far or fast enough. From the content this works when it is
+  // scrolled to the top; the handle and title row always move the sheet.
+  let sheetDrag = null;
+
+  dialog.addEventListener("touchstart", event => {
+    sheetDrag = null;
+    if (dialog.dataset.view !== "now-playing" || !mobileLayout.matches || event.touches.length !== 1) return;
+    if (event.target.closest("input, select")) return;
+    const y = event.touches[0].clientY;
+    const handle = event.target === dialogContent || !!event.target.closest(".dialog-heading");
+    sheetDrag = { startY: y, lastY: y, lastTime: performance.now(), speed: 0, offset: 0, active: false, handle };
+  }, { passive: true });
+
+  dialog.addEventListener("touchmove", event => {
+    if (!sheetDrag) return;
+    const y = event.touches[0].clientY;
+    const delta = y - sheetDrag.startY;
+    if (!sheetDrag.active) {
+      if ((!sheetDrag.handle && dialog.scrollTop > 0) || delta < 0) {
+        // Scrolling the content, or the content is not at its top: leave it to the browser.
+        sheetDrag = null;
+        return;
+      }
+      // iOS commits to scrolling on the first unhandled move and then ignores
+      // preventDefault, so claim every downward move from the start.
+      event.preventDefault();
+      if (delta < 8) return;
+      sheetDrag.active = true;
+      dialog.classList.add("is-dragging");
+    }
+    event.preventDefault();
+    const now = performance.now();
+    sheetDrag.speed = (y - sheetDrag.lastY) / Math.max(1, now - sheetDrag.lastTime);
+    sheetDrag.lastY = y;
+    sheetDrag.lastTime = now;
+    sheetDrag.offset = Math.max(0, delta - 8);
+    dialog.style.transform = `translateY(${sheetDrag.offset}px)`;
+  }, { passive: false });
+
+  function endSheetDrag() {
+    const drag = sheetDrag;
+    sheetDrag = null;
+    if (!drag?.active) return;
+    dialog.classList.remove("is-dragging");
+    if (drag.offset > Math.min(150, dialog.offsetHeight * .25) || (drag.speed > .5 && drag.offset > 30)) {
+      dialog.style.transform = "translateY(100%)";
+      setTimeout(() => {
+        dialog.close();
+        dialog.style.transform = "";
+      }, 200);
+    } else {
+      dialog.style.transform = "";
+    }
+  }
+
+  dialog.addEventListener("touchend", endSheetDrag);
+  dialog.addEventListener("touchcancel", endSheetDrag);
+
   dialog.addEventListener("submit", async event => {
     event.preventDefault();
     const form = event.target;

@@ -36,6 +36,7 @@
     check: '<path d="m5 12 4 4L19 6"/>',
     up: '<path d="m6 14 6-6 6 6"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>',
+    clear: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
     transfer: '<path d="M4 8h14m-4-4 4 4-4 4M20 16H6m4-4-4 4 4 4"/>',
     reload: '<path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5"/>',
   };
@@ -833,6 +834,8 @@
         </button>
         ${button("transfer", `Musik von ${activeGroup || name} übertragen`, "transfer-queue",
           `${identity(room.player_id)} ${canPlay && !current.external && (live.queue(room)?.items ?? 0) > 0 ? "" : "disabled"}`, "room-add")}
+        ${button("clear", `Wiedergabe in ${activeGroup || name} stoppen und leeren`, "clear-playback",
+          `${identity(room.player_id)} ${canPlay && (playing || current.external || (live.queue(room)?.items ?? 0) > 0) ? "" : "disabled"}`, "room-add")}
         ${button("multiroom", `Weitere Player zu ${activeGroup || name} hinzufügen`, "group", `${identity(room.player_id)} ${canPlay ? "" : "disabled"}`, "room-add")}
       </div>
       <div class="room-media">
@@ -1045,6 +1048,8 @@
           ${target ? `<span class="np-heading-actions">
             ${button("transfer", `Musik von ${targetName(target)} übertragen`, "transfer-queue",
               `${identity(live.active.player_id)} ${!current.external && (queue?.items ?? 0) > 0 ? "" : "disabled"}`, "room-add")}
+            ${button("clear", `Wiedergabe in ${targetName(target)} stoppen und leeren`, "clear-playback",
+              `${identity(live.active.player_id)} ${current.external || (queue?.items ?? 0) > 0 || live.active.playback_state === "playing" ? "" : "disabled"}`, "room-add")}
             ${button("multiroom", `Weitere Player zu ${targetName(target)} hinzufügen`, "group", identity(target.player_id), "room-add")}
           </span>` : ""}</div>
         ${choices.length ? `<div class="np-devices">${choices.map(room => {
@@ -1562,6 +1567,10 @@
       dialog.close();
       live.selectPlayer(id);
       showToast(`Musik auf ${targetName(live.players.find(player => player.player_id === id))} übertragen`);
+    },
+    "clear-playback": async ({ id }) => {
+      await live.clearPlayback(id);
+      showToast(`Wiedergabe in ${targetName(live.players.find(player => player.player_id === id))} geleert`);
     },
     "close-dialog": () => dialog.close(),
     "track-options": ({ id, playlist, position }) => showTrackOptions(id, playlist, position),

@@ -268,6 +268,18 @@ const livePlayer = (() => {
     return api.command("player_queues/transfer", { source_queue_id: sourceQueueId, target_queue_id: targetId }, 45000);
   }
 
+  // Stops playback (also an external source like Spotify Connect) and empties the queue.
+  async function clearPlayback(id) {
+    const player = players.get(id);
+    if (!player) throw new Error("Player nicht gefunden.");
+    const room = leader(player);
+    if (current(player).external || room.playback_state === "playing") {
+      await api.command("players/cmd/stop", { player_id: room.player_id }).catch(() => {});
+    }
+    const activeQueue = queue(player);
+    return api.command("player_queues/clear", { queue_id: activeQueue?.queue_id ?? room.player_id });
+  }
+
   function syncedDevices(room) {
     return [...players.values()].filter(player => !isGroupPlayer(player) && !player.private && leader(player) === room);
   }
@@ -480,6 +492,6 @@ const livePlayer = (() => {
     get error() { return playerError; },
     subscribe: listener => listeners.add(listener),
     queue, leader, isGroupPlayer, current, selectPlayer, refresh, loadQueueItems, queueId,
-    play, transport, transferQueue, canGroup, members, memberDevices, setGroup, volume, setVolume, previewVolume, canMute, muted, mute,
+    play, transport, transferQueue, clearPlayback, canGroup, members, memberDevices, setGroup, volume, setVolume, previewVolume, canMute, muted, mute,
   };
 })();

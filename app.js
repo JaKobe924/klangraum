@@ -16,6 +16,7 @@
     previous: '<path d="M6 5v14"/><path d="m19 5-11 7 11 7z" fill="currentColor" stroke="none"/>',
     next: '<path d="M18 5v14"/><path d="m5 5 11 7-11 7z" fill="currentColor" stroke="none"/>',
     shuffle: '<path d="M3 6h3c4 0 7 12 11 12h4m-3-3 3 3-3 3M3 18h3c1.4 0 2.7-1.6 3.9-3.7M14 9.7C15 7.6 16 6 17 6h4m-3-3 3 3-3 3"/>',
+    crossfade: '<path d="M3 17c6 0 9-10 18-10M3 7c9 0 12 10 18 10"/>',
     autoplay: '<path d="M12 12c-2-2.7-3.7-4-5.5-4a4 4 0 0 0 0 8c1.8 0 3.5-1.3 5.5-4Zm0 0c2 2.7 3.7 4 5.5 4a4 4 0 0 0 0-8c-1.8 0-3.5 1.3-5.5 4Z"/>',
     repeat: '<path d="m17 2 4 4-4 4m4-4H7a4 4 0 0 0-4 4v1m4 11-4-4 4-4m-4 4h14a4 4 0 0 0 4-4v-1"/>',
     repeatOne: '<path d="m17 2 4 4-4 4m4-4H7a4 4 0 0 0-4 4v1m4 11-4-4 4-4m-4 4h14a4 4 0 0 0 4-4v-1m-10-2 1-1v4"/>',
@@ -86,6 +87,7 @@
   let systemMediaAudioLoading = false;
   let systemMediaAudioAttempt;
   let systemMediaAudioActivated = false;
+  let systemMediaAudioQuiet = false; // a start without a tap may be refused without showing an error
   let systemMediaAudioControlsReadyAt = 0;
   let systemMediaAudioState = "none";
   let systemMediaAudioError = "";
@@ -575,6 +577,8 @@
     const active = systemMediaAudio && !systemMediaAudio.paused && !systemMediaAudioAttempt;
     const activate = controls.querySelector("button");
     activate.disabled = !!active || systemMediaAudioLoading || !!systemMediaAudioAttempt;
+    // Starts by itself with the next tap; the button is only the way out when that failed.
+    activate.hidden = !systemMediaAudioError;
     activate.textContent = systemMediaAudioSource ? "Sperrbildschirm aktivieren" : "Audiospur laden";
     controls.querySelector('[role="status"]').textContent = systemMediaAudioError ||
       (systemMediaAudioLoading ? "Audiospur wird geladen …"
@@ -584,7 +588,7 @@
   }
 
   async function prepareSystemMediaAudio() {
-    if (!iosSystemMedia || !systemMediaEnabled || systemMediaAudioSource || systemMediaAudioLoading) return;
+    if (!iosSystemMedia || systemMediaAudioSource || systemMediaAudioLoading) return;
     systemMediaAudioLoading = true;
     systemMediaAudioError = "";
     updateSystemMediaAudioControls();
@@ -593,8 +597,10 @@
       const response = await fetch("system-media-anchor.mp3");
       if (!response.ok) throw new Error(response.statusText);
       systemMediaAudioSource = await response.blob();
+      queueMicrotask(() => tryStartSystemMediaOnOpen());
     } catch {
       if (systemMediaEnabled) systemMediaAudioError = "Die Audiospur konnte nicht geladen werden.";
+      return;
     } finally {
       systemMediaAudioLoading = false;
       updateSystemMediaAudioControls();
@@ -620,7 +626,7 @@
         }
       }
     } catch {
-      if (systemMediaAudioAttempt === attempt) {
+      if (systemMediaAudioAttempt === attempt && !systemMediaAudioQuiet) {
         systemMediaAudioError = "Safari hat die Audiospur nicht gestartet. Tippe erneut auf „Sperrbildschirm aktivieren“.";
       }
     } finally {
@@ -628,6 +634,7 @@
         systemMediaAudioAttempt = undefined;
         updateSystemMediaAudioControls();
       }
+      systemMediaAudioQuiet = false;
     }
   }
 
@@ -1046,6 +1053,10 @@
       ${queue ? `<section class="np-section" aria-label="Autoplay">
         <div class="np-section-heading"><h3>Autoplay</h3>${autoplayButton(queue, current)}</div>
         ${autoplayModes(queue)}
+      </section>
+      <section class="np-section" aria-label="Crossfade">
+        <div class="np-section-heading"><h3>Crossfade</h3>${crossfadeButton(queue, current)}</div>
+        ${settingSelect(queue, "crossfade_mode", "Modus")}
       </section>` : ""}
       <div class="np-actions">
         <button type="button" class="secondary-button" data-action="np-rooms">${icon("speaker", 17)} Alle Räume</button>
@@ -1066,66 +1077,87 @@
       title="${hint}" ${usable ? "" : "disabled"}>${icon("autoplay", 17)} ${enabled ? "An" : "Aus"}</button>`;
   }
 
-  // How Music Assistant refills the queue, stored per queue in its configuration.
-  const autoplayConfigs = new Map();
-  const autoplayModeLabels = {
-    global: "Wie in Music Assistant eingestellt",
-    auto: "Automatisch",
-    similar: "Ähnliche Titel",
-    similar_artists: "Ähnliche Künstler",
-    library: "Aus der Bibliothek",
-    playlist: "Aus einer Playlist",
+  // Queue settings of Music Assistant (autoplay and crossfade mode), stored per queue.
+  const queueConfigs = new Map();
+  const settingLabels = {
+    autoplay_mode: {
+      global: "Wie in Music Assistant eingestellt",
+      auto: "Automatisch",
+      similar: "Ähnliche Titel",
+      similar_artists: "Ähnliche Künstler",
+      library: "Aus der Bibliothek",
+      playlist: "Aus einer Playlist",
+    },
+    crossfade_mode: {
+      global: "Wie in Music Assistant eingestellt",
+      standard_crossfade: "Standard",
+      smart_crossfade: "Smart (mit Beat-Anpassung)",
+    },
   };
 
-  async function loadAutoplayConfig(queueId) {
-    const known = autoplayConfigs.get(queueId);
-    autoplayConfigs.set(queueId, { ...known, pending: true });
+  async function loadQueueConfig(queueId) {
+    const known = queueConfigs.get(queueId);
+    queueConfigs.set(queueId, { ...known, pending: true });
     try {
       const config = await api.command("config/player_queues/get", { queue_id: queueId });
-      const mode = config?.values?.autoplay_mode;
-      const playlist = config?.values?.autoplay_playlist;
-      if (!mode) throw new Error("Autoplay-Modus nicht verfügbar");
-      autoplayConfigs.set(queueId, {
-        mode: mode.value ?? mode.default_value ?? "global",
-        modes: mode.options ?? [],
-        playlist: playlist?.value ?? "",
-        playlists: playlist?.options ?? [],
-      });
+      if (!config?.values) throw new Error("Einstellungen nicht verfügbar");
+      queueConfigs.set(queueId, { values: config.values });
     } catch (error) {
-      // Older servers or accounts without config access: the mode stays as it is set in Music Assistant.
-      autoplayConfigs.set(queueId, { error: error.message || "Nicht verfügbar" });
+      // Older servers or accounts without config access: the modes stay as set in Music Assistant.
+      queueConfigs.set(queueId, { error: error.message || "Nicht verfügbar" });
     }
     renderNowPlaying();
   }
 
-  async function saveAutoplayConfig(queueId, values) {
+  async function saveQueueConfig(queueId, values) {
     try {
       await api.command("config/player_queues/save", { queue_id: queueId, values });
     } catch (error) {
       showError(error);
     }
-    await loadAutoplayConfig(queueId);
+    await loadQueueConfig(queueId);
+  }
+
+  function settingValue(entry) {
+    return entry?.value ?? entry?.default_value ?? "";
+  }
+
+  // A select for one queue setting; empty while loading or when the server has no such setting.
+  function settingSelect(queue, key, label) {
+    const config = queueConfigs.get(queue.queue_id);
+    if (!config) {
+      void loadQueueConfig(queue.queue_id);
+      return "";
+    }
+    const entry = config.values?.[key];
+    if (!entry?.options?.length) return "";
+    const value = settingValue(entry);
+    const labels = settingLabels[key] ?? {};
+    const order = Object.keys(labels);
+    const rank = option => order.includes(option.value) ? order.indexOf(option.value) : order.length;
+    const options = [...entry.options].sort((a, b) => rank(a) - rank(b)).map(option =>
+      `<option value="${escape(option.value)}" ${option.value === value ? "selected" : ""} ${option.disabled ? "disabled" : ""}>
+        ${escape(labels[option.value] ?? option.title ?? option.value)}</option>`).join("");
+    const placeholder = labels[value] || entry.options.some(option => option.value === value) ? ""
+      : `<option value="" selected disabled>${label} wählen</option>`;
+    return `<label class="np-select"><span>${label}</span>
+      <select data-setting="${key}" data-queue="${escape(queue.queue_id)}" ${config.pending ? "disabled" : ""}>${placeholder}${options}</select></label>`;
   }
 
   function autoplayModes(queue) {
-    const config = autoplayConfigs.get(queue.queue_id);
-    if (!config) {
-      void loadAutoplayConfig(queue.queue_id);
-      return "";
-    }
-    if (config.error || !config.modes) return "";
-    const order = Object.keys(autoplayModeLabels);
-    const rank = option => order.includes(option.value) ? order.indexOf(option.value) : order.length;
-    const options = [...config.modes].sort((a, b) => rank(a) - rank(b)).map(option => `<option value="${escape(option.value)}" ${option.value === config.mode ? "selected" : ""} ${option.disabled ? "disabled" : ""}>
-      ${escape(autoplayModeLabels[option.value] ?? option.title ?? option.value)}</option>`).join("");
-    const attrs = `data-queue="${escape(queue.queue_id)}" ${config.pending ? "disabled" : ""}`;
-    return `<label class="np-select"><span>Modus</span>
-        <select data-autoplay="autoplay_mode" ${attrs}>${options}</select></label>
-      ${config.mode === "playlist" ? `<label class="np-select"><span>Playlist</span>
-        <select data-autoplay="autoplay_playlist" ${attrs}>
-          <option value="" ${config.playlist ? "" : "selected"} disabled>Playlist wählen</option>
-          ${config.playlists.map(option => `<option value="${escape(option.value)}" ${option.value === config.playlist ? "selected" : ""}>${escape(option.title ?? option.value)}</option>`).join("")}
-        </select></label>` : ""}`;
+    const mode = settingValue(queueConfigs.get(queue.queue_id)?.values?.autoplay_mode);
+    return settingSelect(queue, "autoplay_mode", "Modus") +
+      (mode === "playlist" ? settingSelect(queue, "autoplay_playlist", "Playlist") : "");
+  }
+
+  // Crossfade blends the end of a track into the next one; switched per queue at runtime.
+  function crossfadeButton(queue, current) {
+    const enabled = !!queue?.crossfade_enabled;
+    const available = queue?.crossfade_available !== false;
+    const usable = queue && !current.external && (enabled || available);
+    const hint = available ? "Titel ineinander überblenden" : "Dieser Player kann nicht überblenden";
+    return `<button type="button" class="secondary-button autoplay-button" data-action="crossfade" aria-pressed="${enabled}"
+      title="${hint}" ${usable ? "" : "disabled"}>${icon("crossfade", 17)} ${enabled ? "An" : "Aus"}</button>`;
   }
 
   function sheetOpen() {
@@ -1147,7 +1179,7 @@
 
   function openNowPlaying(tab) {
     sheetTab = tab;
-    autoplayConfigs.clear(); // read the autoplay settings afresh each time the sheet opens
+    queueConfigs.clear(); // read the queue settings afresh each time the sheet opens
     showDialog(tab === "queue" ? "Warteschlange" : "Jetzt läuft", '<div id="now-playing" class="now-playing"></div>', "now-playing");
     // A switch between both views takes the place of the title.
     dialogContent.querySelector("#dialog-title").classList.add("visually-hidden");
@@ -1319,7 +1351,7 @@
           ? "Meldet die Wiedergabe des gewählten Raums an den Browser. Ob der Sperrbildschirm sie anzeigt, hängt vom System ab."
           : "Verfügbar in Browsern mit Unterstützung für die Media Session API."}</p>
         ${iosSystemMedia ? `<div class="system-media-ios" id="system-media-ios" hidden>
-          <p class="connection-help">Für den Sperrbildschirm und die Mediensteuerung auf iPhone, iPad und Mac nutzt Klangraum eine fast lautlose Audiospur auf diesem Gerät. Du kannst auch direkt einen Raum mit pausiertem Titel antippen.</p>
+          <p class="connection-help">Für den Sperrbildschirm und die Mediensteuerung auf iPhone, iPad und Mac nutzt Klangraum eine fast lautlose Audiospur auf diesem Gerät. Sie startet automatisch mit dem nächsten Tippen in der App, sobald ein Titel angezeigt wird.</p>
           <button type="button" class="secondary-button" data-action="activate-ios-media">Sperrbildschirm aktivieren</button>
           <p class="connection-help" role="status"></p>
         </div>` : ""}`;
@@ -1471,6 +1503,7 @@
     toggle: ({ id }) => live.transport("play_pause", {}, id),
     previous: ({ id }) => live.transport("previous", {}, id),
     next: ({ id }) => live.transport("next", {}, id),
+    crossfade: () => live.transport("crossfade", { crossfade_enabled: !live.queue()?.crossfade_enabled }),
     autoplay: () => live.transport("dont_stop_the_music", { dont_stop_the_music_enabled: !autoplayEnabled(live.queue()) }),
     shuffle: () => live.transport("shuffle", { shuffle_enabled: !live.queue()?.shuffle_enabled }),
     repeat: () => live.transport("repeat", { repeat_mode: ({ off: "all", all: "one", one: "off" })[live.queue()?.repeat_mode] ?? "all" }),
@@ -1657,6 +1690,8 @@
     const { target } = event;
     if (target.id === "system-media-controls") {
       setSystemMediaEnabled(target.checked);
+      // The tick is a tap of the user: start the lock screen card with it right away.
+      if (systemMediaEnabled) autoActivateSystemMedia(true);
       try {
         localStorage.setItem(systemMediaKey, String(systemMediaEnabled));
       } catch {
@@ -1664,8 +1699,8 @@
       }
       return;
     }
-    if (target.matches("select[data-autoplay]")) {
-      await saveAutoplayConfig(target.dataset.queue, { [target.dataset.autoplay]: target.value });
+    if (target.matches("select[data-setting]")) {
+      await saveQueueConfig(target.dataset.queue, { [target.dataset.setting]: target.value });
       return;
     }
     if (!target.matches("input[type=range]")) return;
@@ -1862,6 +1897,44 @@
     releaseSystemMediaAudio();
     clearSystemMedia();
   });
+  // Apple devices only start the quiet track on a tap. With the setting on, any tap in the
+  // app starts it as soon as a title is shown, so nobody has to press a separate button.
+  function autoActivateSystemMedia(force = false) {
+    if (!iosSystemMedia || !systemMediaEnabled || systemMediaAudioAttempt) return;
+    if (!force && systemMediaAudio && !systemMediaAudio.paused) return;
+    if (!force && systemMediaAudioActivated) return;
+    if (!systemMediaAudioSource) {
+      void prepareSystemMediaAudio().then(() => systemMediaAudioSource && autoActivateSystemMedia(force));
+      return;
+    }
+    if (!mediaActions(roomPlayback()).length) return;
+    enableSystemMediaAudio(force);
+  }
+  // Once a title is shown after opening, try to start without a tap. Browsers that allow
+  // autoplay for this site (Safari on the Mac can be set to) start right away; the others
+  // refuse quietly and the next tap starts it.
+  let systemMediaOpenAttempted = false;
+  function tryStartSystemMediaOnOpen() {
+    if (systemMediaOpenAttempted || !iosSystemMedia || !systemMediaEnabled || !connected()) return;
+    if (!systemMediaAudioSource || !mediaActions(roomPlayback()).length) return;
+    systemMediaOpenAttempted = true;
+    systemMediaAudioQuiet = true;
+    autoActivateSystemMedia();
+    if (!systemMediaAudioAttempt) systemMediaAudioQuiet = false;
+  }
+  document.addEventListener("visibilitychange", () => {
+    // Coming back to the app counts as opening it again.
+    if (document.visibilityState !== "visible") return;
+    systemMediaOpenAttempted = false;
+    tryStartSystemMediaOnOpen();
+  });
+
+  document.addEventListener("click", event => {
+    if (event.target.closest('[data-action="activate-ios-media"], #system-media-controls')) return;
+    autoActivateSystemMedia();
+  }, true);
+  void prepareSystemMediaAudio();
+
   window.addEventListener("storage", event => {
     if (event.key === systemMediaKey || event.key === null) setSystemMediaEnabled(readSystemMediaPreference());
   });
@@ -1887,6 +1960,7 @@
       render();
     }
     if (change !== "queue") syncSystemMedia();
+    tryStartSystemMediaOnOpen();
   });
   api.subscribe(() => {
     renderServerButton();

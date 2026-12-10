@@ -30,6 +30,19 @@ Klangraum verwendet die WebSocket-API über `/ws`. Der Browser muss den Server e
 
 Die in Music Assistant für dein Konto erteilten Berechtigungen und die Fähigkeiten deiner Player bestimmen, welche Befehle der Server ausführt.
 
+## Nur Gruppen statt einzelner Player
+
+Klangraum zeigt bewusst nur Sync-Gruppen und Universal-Gruppen an, keine einzelnen Player. Das passt zu meinem eigenen Aufbau: Für jeden Player gibt es in Music Assistant eine eigene Sync-Gruppe mit demselben Namen. Ich spiele Musik nie direkt auf einem Player ab, sondern immer über seine Gruppe.
+
+Daraus ergibt sich, wie die App aufgebaut ist:
+
+- **Räume:** Gruppen, die genauso heißen wie ein Player. Das ist die Gruppe dieses einen Lautsprechers.
+- **Gruppen:** alle anderen Gruppen, etwa „Erdgeschoss“ mit mehreren Räumen.
+- Hat eine Gruppe nur ein Gerät, zeigt die Karte den Namen des Players und nur eine Lautstärke. Bei mehreren Geräten gibt es eine Gruppenlautstärke und darunter die Lautstärke jedes Players.
+- Im Gruppierungsmenü steht der gleichnamige Player als **Leader** oben, die übrigen Player darunter.
+
+Wer Player direkt ansteuert und keine Gruppen pro Player hat, sieht in Klangraum deshalb keine Räume. Für so einen Aufbau ist die App nicht gedacht.
+
 ## Als App installieren
 
 Klangraum ist eine PWA. `sw.js` speichert die App-Dateien beim ersten Laden, danach startet die App auch ohne Verbindung zum Webserver. Ist der Webserver erreichbar, lädt sie jeweils die neueste Version. Die Musik selbst kommt weiterhin von Music Assistant.

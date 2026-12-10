@@ -40,7 +40,7 @@ Browser erlauben den Offline-Speicher nur über HTTPS oder auf `localhost`. Übe
 
 Dieses Repository ist zugleich ein Add-on-Repository für Home Assistant (`repository.yaml`, Add-on in `klangraum/`).
 
-1. In Home Assistant: **Einstellungen → Add-ons → Add-on Store → ⋮ → Repositories**, die GitHub-Adresse dieses Repositorys eintragen.
+1. In Home Assistant: **Einstellungen → Add-ons → Add-on Store → ⋮ → Repositories**, `https://github.com/JaKobe924/klangraum` eintragen.
 2. **Klangraum** installieren, starten und **In Seitenleiste anzeigen** aktivieren.
 
 Das Add-on liefert die App über nginx aus und leitet `ma/` an Music Assistant weiter. So funktioniert die App auch über HTTPS und von außen über Home Assistant. Details stehen in `klangraum/DOCS.md`.

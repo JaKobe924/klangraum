@@ -1,6 +1,7 @@
 name: Klangraum
 version: "1.0.0"
 slug: klangraum
+url: https://github.com/JaKobe924/klangraum
 description: Musikbibliothek und Multiroom-Steuerung für Music Assistant
 arch:
   - aarch64

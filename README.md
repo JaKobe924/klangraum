@@ -36,6 +36,17 @@ Klangraum ist eine PWA. `sw.js` speichert die App-Dateien beim ersten Laden, dan
 
 Browser erlauben den Offline-Speicher nur über HTTPS oder auf `localhost`. Über eine einfache HTTP-Adresse im Heimnetz läuft Klangraum nur online.
 
+## Home-Assistant-Add-on
+
+Dieses Repository ist zugleich ein Add-on-Repository für Home Assistant (`repository.yaml`, Add-on in `klangraum/`).
+
+1. In Home Assistant: **Einstellungen → Add-ons → Add-on Store → ⋮ → Repositories**, die GitHub-Adresse dieses Repositorys eintragen.
+2. **Klangraum** installieren, starten und **In Seitenleiste anzeigen** aktivieren.
+
+Das Add-on liefert die App über nginx aus und leitet `ma/` an Music Assistant weiter. So funktioniert die App auch über HTTPS und von außen über Home Assistant. Details stehen in `klangraum/DOCS.md`.
+
+Nach Änderungen an der App kopiert `scripts/sync-addon.sh` die Dateien ins Add-on. Mit einer neuen Versionsnummer, etwa `scripts/sync-addon.sh 1.0.1`, bietet Home Assistant das Update an.
+
 ## Code
 
 - `music-assistant.js` verwaltet WebSocket, Anmeldung und API-Aufrufe.

@@ -1,0 +1,37 @@
+worker_processes 1;
+pid /tmp/nginx.pid;
+error_log /dev/stderr warn;
+
+events {
+  worker_connections 256;
+}
+
+http {
+  include /etc/nginx/mime.types;
+  types {
+    application/manifest+json webmanifest;
+  }
+  default_type application/octet-stream;
+  access_log off;
+  sendfile on;
+  resolver @RESOLVER@ valid=30s ipv6=off;
+
+  map $http_upgrade $connection_upgrade {
+    default upgrade;
+    "" close;
+  }
+
+  # Home Assistant ingress (sidebar): only the Supervisor may connect.
+  server {
+    listen 8099;
+    allow 172.30.32.2;
+    deny all;
+    include /etc/nginx/klangraum-site.conf;
+  }
+
+  # Direct access in the local network.
+  server {
+    listen 8098;
+    include /etc/nginx/klangraum-site.conf;
+  }
+}

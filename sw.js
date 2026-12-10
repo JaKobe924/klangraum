@@ -1,7 +1,7 @@
 // Klangraum service worker: keeps the app itself available offline.
 // Every request for the app's own files goes to the network first, so a new version
 // arrives as soon as the server is reachable; without a network the stored copy answers.
-// Music Assistant itself (WebSocket, artwork) is never cached here.
+// Music Assistant itself (WebSocket, artwork, also through the add-on proxy) is never cached here.
 const CACHE = "klangraum-app";
 const FILES = [
   "./",
@@ -59,6 +59,9 @@ async function fromCache(request) {
 
 self.addEventListener("fetch", event => {
   const { request } = event;
-  if (request.method !== "GET" || new URL(request.url).origin !== self.location.origin) return;
+  const url = new URL(request.url);
+  if (request.method !== "GET" || url.origin !== self.location.origin) return;
+  // In the Home Assistant add-on Music Assistant itself is served under "ma/".
+  if (url.pathname.startsWith(new URL("ma/", self.registration.scope).pathname)) return;
   event.respondWith(fromNetwork(request).catch(() => fromCache(request)));
 });

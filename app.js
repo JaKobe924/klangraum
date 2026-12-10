@@ -1991,5 +1991,10 @@
   updateAppViewport();
   render();
   void prepareSystemMediaAudio();
-  api.reconnect();
+  // In the Home Assistant add-on Music Assistant is reached through the add-on's own proxy.
+  fetch("addon.json", { cache: "no-store" })
+    .then(response => response.ok ? response.json() : null)
+    .then(config => { if (typeof config?.proxy === "string") api.useProxy(new URL(config.proxy, location.href).href); })
+    .catch(() => {})
+    .finally(() => api.reconnect());
 })();

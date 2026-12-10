@@ -290,6 +290,15 @@ const musicAssistant = (() => {
     else if (state.status !== "connecting") reconnect();
   }
 
+  // The Home Assistant add-on serves a proxy to Music Assistant under "<app>/ma".
+  // A saved proxy address follows the current one, a direct address stays as it is.
+  function useProxy(input) {
+    const { address } = serverAddress(input);
+    const proxied = value => typeof value === "string" && /\/ma$/.test(value);
+    if (credentials && proxied(credentials.address) && credentials.address !== address) saveConnection(address, credentials.token);
+    if (!state.address || proxied(state.address)) update({ address });
+  }
+
   function disconnect() {
     clearTimeout(retryTimer);
     retryDelay = 0;
@@ -320,6 +329,6 @@ const musicAssistant = (() => {
     get canReconnect() { return state.address === credentials?.address && !!credentials?.token; },
     subscribe: listener => listeners.add(listener),
     onEvent: listener => events.add(listener),
-    command, connect, reconnect, disconnect,
+    command, connect, reconnect, disconnect, useProxy,
   };
 })();
